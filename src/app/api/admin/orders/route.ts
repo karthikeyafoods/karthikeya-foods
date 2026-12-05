@@ -1,28 +1,11 @@
-import { desc } from "drizzle-orm";
 import { requireStaff } from "@/lib/auth/request";
-import { orders } from "@/lib/db/schema";
+import { queueCounts, searchOrders } from "@/lib/store/staff-orders";
 
-/** Recent orders from every channel, newest first. */
+/** Search: ?q= (number, channel order id, customer, phone, email, PIN) &channel= &sku= &queue=to_pack|review|awaiting_payment|dispatched */
 export async function GET(request: Request) {
   const auth = await requireStaff(request, "orders.view");
   if (!auth.ok) return auth.response;
-  const rows = await auth.db.select().from(orders).orderBy(desc(orders.createdAt)).limit(200);
-  return Response.json(
-    {
-      orders: rows.map((order) => ({
-        reference: order.reference,
-        channel: order.channel,
-        placedAt: order.createdAt.toISOString(),
-        contactName: order.contactName,
-        shipPin: order.shipPin,
-        paymentStatus: order.paymentStatus,
-        fulfilmentStatus: order.fulfilmentStatus,
-        refundStatus: order.refundStatus,
-        grandTotalPaise: order.grandTotalPaise,
-        holdExpiresAt: order.holdExpiresAt?.toISOString() ?? null,
-        reviewReason: order.reviewReason,
-      })),
-    },
-    { headers: { "cache-control": "no-store" } },
-  );
+  const params = new URL(request.url).searchParams;
+  const rows = await searchOrders(auth.db, { q: params.get("q"), channel: params.get("channel"), sku: params.get("sku"), queue: params.get("queue") });
+  return Response.json({ orders: rows, counts: await queueCounts(auth.db) }, { headers: { "cache-control": "no-store" } });
 }

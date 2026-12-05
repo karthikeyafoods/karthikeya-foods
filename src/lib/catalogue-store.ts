@@ -806,6 +806,8 @@ export async function staffCatalogue(db: Db, includePrivate: boolean) {
           sku: variant.sku,
           weightGrams: variant.weightGrams,
           plannedPacks: variant.plannedPacks,
+          taxRateBasisPoints: variant.taxRateBasisPoints,
+          hsnCode: variant.hsnCode,
           livePrice: staffPrice(price, includePrivate),
           latestPrice: staffPrice(newest, includePrivate),
           hasUnpublishedPrice: newest != null && newest.revision !== variant.publishedPriceRevision,

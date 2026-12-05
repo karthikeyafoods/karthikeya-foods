@@ -4,8 +4,8 @@
  *
  *   npm run staff:create -- --email owner@example.com --name "Owner" --role owner
  *
- * Prints a one-time password. The person signs in with it and sets up an
- * authenticator app on first sign-in.
+ * Prints a one-time password. The person signs in at /staff/sign-in with it,
+ * sets up an authenticator app, then chooses their own password.
  */
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
@@ -25,7 +25,7 @@ async function main() {
   const handle = openDatabase(env().databaseUrl);
   await handle.migrate();
   const password = randomBytes(12).toString("base64url");
-  const staff = await createStaff(handle.db, { email: values.email, name: values.name, role, password }, null);
+  const staff = await createStaff(handle.db, { email: values.email, name: values.name, role, password, temporary: true }, null);
   await handle.close();
   console.log(`Created ${staff.role} ${staff.email} in the ${env().appEnv} database.`);
   console.log(`One-time password (shown once): ${password}`);

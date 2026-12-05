@@ -44,6 +44,8 @@ export const staffUsers = pgTable("staff_users", {
   failedLogins: integer("failed_logins").notNull().default(0),
   lockedUntil: ts("locked_until"),
   disabledAt: ts("disabled_at"),
+  /** Set for a temporary password: the staff member must choose their own before anything else. */
+  passwordResetRequired: boolean("password_reset_required").notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -392,6 +394,12 @@ export const orders = pgTable(
     providerPaymentId: text("provider_payment_id"),
     lastPaymentError: text("last_payment_error"),
     reviewReason: text("review_reason"),
+    /**
+     * Where the goods come from. website/dispatch: packed from our lots by
+     * fulfilment staff. counter: handed over at sale, stock deducted then.
+     * none: not from tracked stock (e.g. sold before lots were recorded).
+     */
+    fulfilmentSource: text("fulfilment_source").notNull().default("dispatch"),
     paidAt: ts("paid_at"),
     createdAt: createdAt(),
   },
@@ -442,6 +450,30 @@ export const orderLineLots = pgTable(
     quantity: integer("quantity").notNull(),
   },
   (t) => [primaryKey({ columns: [t.orderLineId, t.lotId] })],
+);
+
+export const returnDecision = pgEnum("return_decision", ["restock", "discard"]);
+
+/** Returned food is reviewed by staff before anything goes back into stock. */
+export const orderReturns = pgTable(
+  "order_returns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id),
+    lotId: uuid("lot_id")
+      .notNull()
+      .references(() => lots.id),
+    quantity: integer("quantity").notNull(),
+    decision: returnDecision("decision").notNull(),
+    note: text("note").notNull(),
+    reviewedBy: uuid("reviewed_by")
+      .notNull()
+      .references(() => staffUsers.id),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("order_returns_order_idx").on(t.orderId), check("return_quantity_positive", sql`${t.quantity} > 0`)],
 );
 
 export const shipments = pgTable("shipments", {
@@ -571,6 +603,14 @@ export const coupons = pgTable(
     usedCount: integer("used_count").notNull().default(0),
     active: boolean("active").notNull().default(true),
     campaignId: text("campaign_id"),
+    /** Sales channel the code is for. Only "website" codes apply at checkout. */
+    channel: text("channel").notNull().default("website"),
+    /** Most discount the offer may give in total; it stops applying once reached. */
+    budgetPaise: integer("budget_paise"),
+    /** Drafts (marketing) apply only after the owner approves them. */
+    approvedBy: uuid("approved_by").references(() => staffUsers.id),
+    approvedAt: ts("approved_at"),
+    createdBy: uuid("created_by").references(() => staffUsers.id),
     createdAt: createdAt(),
   },
   (t) => [check("coupon_value_positive", sql`${t.value} > 0`)],

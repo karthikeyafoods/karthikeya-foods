@@ -19,6 +19,8 @@ export const PERMISSIONS = {
   "orders.view": ["owner", "finance", "fulfilment"],
   "orders.import": ["owner", "finance", "fulfilment"],
   "inventory.manage": ["owner", "fulfilment"],
+  "fulfilment.dispatch": ["owner", "fulfilment"],
+  "orders.cancel": ["owner"],
   "delivery.manage": ["owner"],
   "offers.manage": ["owner", "marketing"],
   "refunds.approve": ["owner"],

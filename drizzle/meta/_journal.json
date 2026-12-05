@@ -22,6 +22,13 @@
       "when": 1796440448608,
       "tag": "0002_store",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796442608205,
+      "tag": "0003_staff_app",
+      "breakpoints": true
     }
   ]
 }

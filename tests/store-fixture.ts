@@ -57,3 +57,24 @@ export async function readyStore(db: Db) {
 
 export const CONTACT = { name: "Test Customer", email: "buyer@example.test", phone: "98765 43210" };
 export const ADDRESS = { line1: "1 Test Street", line2: "", city: "Hyderabad", state: "Telangana" };
+
+/** Place and pay a website order for TEST stock; returns the order number. */
+export async function paidOrder(db: Db, lines: Array<{ sku: string; quantity: number }>, at: Date, email = "buyer@example.test"): Promise<string> {
+  const { buildQuote, publicQuote } = await import("@/lib/store/quote");
+  const { placeOrder, orderByReference } = await import("@/lib/store/orders");
+  const { simulateTestPayment } = await import("@/lib/store/gateway");
+  const { confirmCheckout } = await import("@/lib/store/payments");
+  const quote = await buildQuote(db, { lines, pin: TEST_PIN }, at);
+  if (!quote.ok) throw new Error(quote.message);
+  const placed = await placeOrder(
+    db,
+    { idempotencyKey: `paid-${Math.random().toString(36).slice(2)}`, lines, pin: TEST_PIN, quoteVersion: publicQuote(quote).quoteVersion, contact: { ...CONTACT, email }, address: ADDRESS },
+    at,
+  );
+  if (!placed.ok) throw new Error(placed.message);
+  const row = (await orderByReference(db, placed.order.reference))!;
+  const payment = simulateTestPayment(row.providerOrderId!, "captured")!;
+  const confirmed = await confirmCheckout(db, row, { providerOrderId: row.providerOrderId, paymentId: payment.paymentId, signature: payment.signature }, at);
+  if (!confirmed.ok || confirmed.status !== "paid") throw new Error("payment did not apply");
+  return placed.order.reference;
+}

@@ -73,6 +73,11 @@ export async function createCoupon(
   if ((maxUses !== null && (!Number.isInteger(maxUses) || (maxUses as number) < 1)) || !Number.isInteger(minSubtotalPaise) || (minSubtotalPaise as number) < 0) {
     return fail(400, "invalid_fields", "Max uses and minimum basket must be whole numbers.");
   }
+  const channel = input.channel === undefined ? "website" : input.channel;
+  if (channel !== "website") return fail(400, "invalid_fields", "Offer codes work on the website only for now.");
+  const budgetPaise = input.budgetPaise == null || input.budgetPaise === "" ? null : input.budgetPaise;
+  if (budgetPaise !== null && (!Number.isInteger(budgetPaise) || (budgetPaise as number) < 1)) return fail(400, "invalid_fields", "Budget is whole paise, 1 or more.");
+  const ownerApproves = actor.role === "owner";
   try {
     await db.insert(coupons).values({
       code,
@@ -84,11 +89,39 @@ export async function createCoupon(
       endsAt,
       maxUses: maxUses as number | null,
       campaignId: typeof input.campaignId === "string" ? input.campaignId.trim() || null : null,
+      channel,
+      budgetPaise: budgetPaise as number | null,
+      createdBy: actor.id,
+      approvedBy: ownerApproves ? actor.id : null,
+      approvedAt: ownerApproves ? new Date() : null,
     });
   } catch (error) {
     if (isUniqueViolation(error)) return fail(409, "duplicate_code", "That code already exists.");
     throw error;
   }
-  await audit(db, { actor, action: "coupon.created", entityType: "coupon", entityId: code, after: { kind, value, skus, startsAt, endsAt, maxUses } });
+  await audit(db, { actor, action: "coupon.created", entityType: "coupon", entityId: code, after: { kind, value, skus, startsAt, endsAt, maxUses, budgetPaise, approved: ownerApproves } });
   return { ok: true, code };
+}
+
+/** Owner approves a drafted offer, or anyone allowed pauses/resumes one. */
+export async function updateCoupon(
+  db: Exec,
+  actor: Actor,
+  code: string,
+  change: { approve?: unknown; active?: unknown },
+): Promise<{ ok: true } | Failure> {
+  const [coupon] = await db.select().from(coupons).where(eq(coupons.code, code.trim().toUpperCase())).limit(1);
+  if (!coupon) return fail(404, "not_found", "No offer with that code.");
+  const next: Partial<typeof coupons.$inferInsert> = {};
+  if (change.approve === true) {
+    if (actor.role !== "owner") return fail(403, "owner_required", "Only the owner approves offers.");
+    if (coupon.approvedAt) return fail(409, "already_approved", "This offer is already approved.");
+    next.approvedBy = actor.id;
+    next.approvedAt = new Date();
+  }
+  if (typeof change.active === "boolean") next.active = change.active;
+  if (Object.keys(next).length === 0) return fail(400, "invalid_fields", "Nothing to change.");
+  await db.update(coupons).set(next).where(eq(coupons.code, coupon.code));
+  await audit(db, { actor, action: change.approve === true ? "coupon.approved" : "coupon.updated", entityType: "coupon", entityId: coupon.code, before: { active: coupon.active, approved: coupon.approvedAt != null }, after: next });
+  return { ok: true };
 }
