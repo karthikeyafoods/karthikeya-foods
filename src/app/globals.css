@@ -1,26 +1,206 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+ * Karthikeya Foods brand tokens (sign-off: Brand and interface).
+ * Burgundy for primary actions, ivory backgrounds, ink text, muted gold and
+ * green accents. DM Serif Text for titles, Inter for body and controls.
+ * The logo keeps its own colours from the logo pack; these are UI colours.
+ */
+@theme {
+  --color-burgundy: #70272b;
+  --color-burgundy-deep: #561d21;
+  --color-burgundy-tint: #f4e4df;
+  --color-ivory: #fbf6ea;
+  --color-ivory-deep: #f3ead6;
+  --color-ink: #261d18;
+  --color-ink-soft: #5b4d43;
+  --color-gold: #b78649;
+  --color-gold-soft: #e9d9bd;
+  --color-green: #17584a;
+  --color-green-tint: #e1eee8;
+  --color-line: #e2d5bb;
+
+  --font-serif: var(--font-dm-serif), Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-telugu: var(--font-noto-telugu), "Noto Sans Telugu", "Nirmala UI", sans-serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-padding-top: 1rem;
+  }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  body {
+    background: var(--color-ivory);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    line-height: 1.55;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-serif);
+    font-weight: 400;
+    line-height: 1.15;
+    color: var(--color-burgundy);
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  [lang="te"] {
+    font-family: var(--font-telugu);
+  }
+
+  /* One clear keyboard focus style everywhere. */
+  :focus-visible {
+    outline: 3px solid var(--color-gold);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: var(--color-gold-soft);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer components {
+  .page {
+    width: 100%;
+    max-width: 72rem;
+    margin-inline: auto;
+    padding-inline: 1rem;
+  }
+
+  @media (min-width: 640px) {
+    .page {
+      padding-inline: 1.5rem;
+    }
+  }
+
+  /* Buttons and links that act as buttons: at least 48 px tall. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 3rem;
+    padding: 0.75rem 1.4rem;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 1rem;
+    line-height: 1.2;
+    text-decoration: none;
+    transition:
+      background-color 150ms,
+      color 150ms,
+      border-color 150ms;
+  }
+
+  .btn-primary {
+    background: var(--color-burgundy);
+    color: var(--color-ivory);
+  }
+
+  .btn-primary:hover {
+    background: var(--color-burgundy-deep);
+  }
+
+  .btn-primary:disabled,
+  .btn-primary[aria-disabled="true"] {
+    background: var(--color-ink-soft);
+    cursor: not-allowed;
+  }
+
+  .btn-secondary {
+    border: 1.5px solid var(--color-burgundy);
+    color: var(--color-burgundy);
+    background: transparent;
+  }
+
+  .btn-secondary:hover {
+    background: var(--color-burgundy-tint);
+  }
+
+  .field {
+    display: block;
+    width: 100%;
+    min-height: 3rem;
+    padding: 0.7rem 0.9rem;
+    border: 1.5px solid var(--color-line);
+    border-radius: 0.6rem;
+    background: #fff;
+    color: var(--color-ink);
+    font-size: 1rem;
+  }
+
+  .field:hover {
+    border-color: var(--color-gold);
+  }
+
+  .field:focus-visible {
+    border-color: var(--color-burgundy);
+  }
+
+  .label {
+    display: block;
+    margin-bottom: 0.35rem;
+    font-weight: 600;
+    font-size: 0.95rem;
+  }
+
+  .eyebrow {
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--color-green);
+  }
+
+  .prose-kf p + p {
+    margin-top: 0.9rem;
+  }
+
+  .prose-kf h2 {
+    font-size: 1.6rem;
+    margin-top: 2rem;
+    margin-bottom: 0.6rem;
+  }
+
+  .prose-kf ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+    margin-top: 0.6rem;
+  }
+
+  .prose-kf li + li {
+    margin-top: 0.35rem;
+  }
+
+  .prose-kf a {
+    color: var(--color-burgundy);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .gold-rule {
+    height: 2px;
+    width: 3.5rem;
+    background: var(--color-gold);
+    border: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
 }

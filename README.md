@@ -9,8 +9,8 @@ Release 1.0 developer sign-off (5 December 2026).
 |---|---|---|
 | 0 Foundations | Database schema and migrations, environment separation, staff sign-in with MFA, server-side roles, audit log, tests, CI | Done |
 | 1 Catalogue and publishing | Revisions, owner publish and rollback, seed catalogue, public catalogue API, sitemap | Done |
-| 2 Brand site | Public pages and design system | Next |
-| 3 Store | Database-backed checkout, payments, tracking, accounts | — |
+| 2 Brand site | Brand tokens, logo, home, shop, product, story, serving ideas, help and policy pages | Done (copy awaiting owner approval) |
+| 3 Store | Database-backed checkout, payments, tracking, accounts | Next |
 | 4 Staff app | Inventory, fulfilment, orders, refunds, imports, marketing screens | — |
 | 5 Finance and reporting | Ledger-based reports, CSV, reconciliation | — |
 | 6 Handover | API specification, runbooks, restore demo | — |
@@ -48,6 +48,27 @@ The staff sign-in screens arrive in Phase 4.
 | `npm run db:migrate` | Apply migrations to `DATABASE_URL` (a deployment step) |
 | `npm run db:seed` | Load the first-batch draft catalogue (safe to re-run; development does this automatically) |
 | `npm run staff:create` | Create a staff account |
+
+## Website
+
+Pages: `/`, `/shop`, `/shop/podis`, `/shop/pickles`, `/products/{slug}`,
+`/about`, `/serving-ideas`, `/help`, `/delivery`, `/returns`, `/privacy`,
+`/contact`. Shop search and sort are plain GET forms, so every result has a
+shareable URL and works without JavaScript; so does the PIN check on product
+pages. Categories with nothing published are left out of the navigation.
+
+- Brand colours and fonts are tokens in `src/app/globals.css`. The logo files in
+  `public/brand/` come from the official logo pack; `emblem.svg` is the same
+  artwork with the wordmark cropped out by its viewBox.
+- Story, serving ideas, help and policy wording lives in `src/content/pages.ts`.
+  Every page shows a draft notice and is hidden from search engines until its
+  `approved` flag is set after the owner reads it. Gaps that need the owner's
+  facts start with `[OWNER]` and are shown as clearly marked placeholders.
+- The PIN check still uses the sample PIN list in `src/lib/commerce.ts`; the
+  owner's serviceable PINs replace it in Phase 3. "Add to basket" is disabled
+  until checkout is built.
+- Pack photos are owner inputs; product pages show the emblem until they arrive.
+- Only production is indexed (`/robots.txt`); other environments ask crawlers to stay away.
 
 ## Catalogue
 
