@@ -17,7 +17,12 @@ export type Env = {
   databaseUrl: string;
   /** At least 32 characters. Encrypts staff MFA secrets. */
   authSecret: string;
-  paymentWebhookSecret: string | null;
+  /** Razorpay keys. Null in development/test means the built-in test gateway is used. */
+  razorpay: { keyId: string; keySecret: string; webhookSecret: string } | null;
+  /** Minutes stock is held while a customer pays (sign-off: start at 15). */
+  holdMinutes: number;
+  /** Bearer secret for the scheduled /api/cron/tick call. Null disables the endpoint. */
+  cronSecret: string | null;
   /** Secure cookies everywhere except plain-http local development. */
   secureCookies: boolean;
   /** Public origin used in the sitemap and pack QR codes, e.g. https://karthikeyafoods.in */
@@ -52,10 +57,28 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     throw new EnvError("AUTH_SECRET is the development value. Generate a new one for this environment.");
   }
 
-  const paymentWebhookSecret = source.PAYMENT_WEBHOOK_SECRET || null;
-  if (appEnv === "production" && paymentWebhookSecret && /test/i.test(paymentWebhookSecret)) {
-    throw new EnvError("PAYMENT_WEBHOOK_SECRET looks like a test key. Production needs the live key.");
+  const keyId = source.RAZORPAY_KEY_ID || "";
+  const keySecret = source.RAZORPAY_KEY_SECRET || "";
+  const webhookSecret = source.RAZORPAY_WEBHOOK_SECRET || "";
+  const anyRazorpay = Boolean(keyId || keySecret || webhookSecret);
+  if (anyRazorpay && !(keyId && keySecret && webhookSecret)) {
+    throw new EnvError("Set all three of RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET, or none.");
   }
+  if (appEnv === "production" && anyRazorpay && !keyId.startsWith("rzp_live_")) {
+    throw new EnvError("Production needs the live Razorpay key (rzp_live_…).");
+  }
+  if (appEnv === "staging" && anyRazorpay && !keyId.startsWith("rzp_test_")) {
+    throw new EnvError("Staging must use the Razorpay test key (rzp_test_…), never the live one.");
+  }
+  const razorpay = anyRazorpay ? { keyId, keySecret, webhookSecret } : null;
+
+  const holdMinutes = source.HOLD_MINUTES ? Number(source.HOLD_MINUTES) : 15;
+  if (!Number.isInteger(holdMinutes) || holdMinutes < 5 || holdMinutes > 120) {
+    throw new EnvError("HOLD_MINUTES must be a whole number from 5 to 120.");
+  }
+
+  const cronSecret = source.CRON_SECRET || null;
+  if (cronSecret && cronSecret.length < 24) throw new EnvError("CRON_SECRET must be at least 24 characters.");
 
   const siteUrl = (source.SITE_URL ?? (deployed ? "" : "http://localhost:3000")).replace(/\/+$/, "");
   if (!/^https?:\/\/[^/]+$/.test(siteUrl)) {
@@ -67,7 +90,9 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     appEnv,
     databaseUrl,
     authSecret,
-    paymentWebhookSecret,
+    razorpay,
+    holdMinutes,
+    cronSecret,
     secureCookies: deployed,
     siteUrl,
   };

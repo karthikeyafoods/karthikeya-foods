@@ -10,15 +10,13 @@ Release 1.0 developer sign-off (5 December 2026).
 | 0 Foundations | Database schema and migrations, environment separation, staff sign-in with MFA, server-side roles, audit log, tests, CI | Done |
 | 1 Catalogue and publishing | Revisions, owner publish and rollback, seed catalogue, public catalogue API, sitemap | Done |
 | 2 Brand site | Brand tokens, logo, home, shop, product, story, serving ideas, help and policy pages | Done (copy awaiting owner approval) |
-| 3 Store | Database-backed checkout, payments, tracking, accounts | Next |
-| 4 Staff app | Inventory, fulfilment, orders, refunds, imports, marketing screens | — |
+| 3 Store | Basket, server-priced checkout, Razorpay payments and refunds, stock holds, tracking, accounts | Done (Razorpay test keys and owner data needed) |
+| 4 Staff app | Inventory, fulfilment, orders, refunds, imports, marketing screens | Next |
 | 5 Finance and reporting | Ledger-based reports, CSV, reconciliation | — |
 | 6 Handover | API specification, runbooks, restore demo | — |
 
-The checkout, order, refund and import logic in `src/lib/commerce.ts` still
-keeps its data in memory and prices from the first-batch list in
-`src/lib/catalogue.ts`. Phase 3 moves it onto the database catalogue and
-tables in `src/lib/db/schema.ts`.
+Channel order import (`src/lib/commerce.ts`) still keeps its rows in memory;
+Phase 4 moves it onto the orders table with the staff screens.
 
 ## Running it locally
 
@@ -64,9 +62,7 @@ pages. Categories with nothing published are left out of the navigation.
   Every page shows a draft notice and is hidden from search engines until its
   `approved` flag is set after the owner reads it. Gaps that need the owner's
   facts start with `[OWNER]` and are shown as clearly marked placeholders.
-- The PIN check still uses the sample PIN list in `src/lib/commerce.ts`; the
-  owner's serviceable PINs replace it in Phase 3. "Add to basket" is disabled
-  until checkout is built.
+- The PIN check on product pages uses the owner's PIN list (see Store).
 - Pack photos are owner inputs; product pages show the emblem until they arrive.
 - Only production is indexed (`/robots.txt`); other environments ask crawlers to stay away.
 
@@ -94,12 +90,66 @@ never touch stock or existing orders.
 | `POST …/products/{slug}/rollback`, `…/packs/{sku}/prices/rollback` | Owner. `{ reason }` |
 | `GET /api/admin/exports/prices` | Owner, finance. CSV of live and draft prices; audited |
 
+## Store
+
+Pages: `/basket`, `/checkout`, `/orders/{number}`, `/track`, `/account`.
+Service code is in `src/lib/store/`; `tests/store.test.ts` runs the commerce
+trial against PostgreSQL.
+
+- **Prices** come from the published catalogue on the server; the browser
+  basket only holds SKUs and quantities. Shelf prices include GST: each line's
+  tax is `round(net × rate / (10000 + rate))`, after any offer. Delivery fees
+  are charged as listed per PIN; GST on delivery is not split out yet.
+- **A pack sells online** when its product is published, it has a published
+  selling price and a GST rate (`POST /api/admin/catalogue/packs/{sku}/settings`),
+  the PIN is on the delivery list, and a released, in-date lot has stock.
+- **Checkout** sends the quote version and an `Idempotency-Key`. A changed
+  total returns 409 with the new quote; a retried request returns the same
+  order. Stock is held for `HOLD_MINUTES` (lot rows locked, earliest
+  best-before first), so two buyers cannot both get the last pack.
+- **Payments** use Razorpay Orders and Checkout. A capture is applied once,
+  whether it arrives from the browser, "Check payment status", the webhook
+  or the worker, and is written to the finance ledger. The worker releases an
+  unpaid hold only after asking Razorpay; money that arrives after the stock
+  was sold goes to late-capture review and the owner is emailed.
+- **Tracking**: order number plus the checkout email or mobile sends a
+  6-digit code to that contact; the reply is the same whether or not they
+  matched. **Accounts** sign in with an email code (no passwords), and show
+  orders placed with that email, saved addresses, favourites and Buy Again
+  at today's price and stock.
+- **Messages** (confirmations, codes, owner alerts) are queued in `jobs` and
+  recorded in `notifications`. No email/SMS provider is connected yet: in
+  development they are printed in the server log.
+- **Development** needs no keys: the order page shows a test payment panel in
+  place of the Razorpay window, and a worker runs every 30 seconds.
+
+| Endpoint | Who |
+|---|---|
+| `POST /api/checkout/quote` | Public. `{ lines, pin, couponCode? }` |
+| `POST /api/orders` | Public. `Idempotency-Key` header; `{ lines, pin, couponCode?, quoteVersion, contact, address }` |
+| `GET /api/orders/{number}` | Order token (`x-order-token`) or the signed-in owner |
+| `POST /api/orders/{number}/payment`, `…/payment/confirm`, `…/payment/check` | Same |
+| `POST /api/orders/track`, `…/track/verify` | Public, code-based |
+| `GET /api/delivery?pin=` | Public |
+| `POST /api/hooks/payments` | Razorpay, signed |
+| `POST /api/cron/tick` | Scheduler, `CRON_SECRET` |
+| `/api/account`, `…/code`, `…/session`, `…/addresses`, `…/favourites`, `…/orders/{number}/buy-again` | Customer |
+| `GET/POST /api/admin/lots`, `POST /api/admin/lots/{code}` | Owner, fulfilment. Receive, release, hold |
+| `GET/POST /api/admin/delivery/pins` | Owner edits; order staff read |
+| `POST /api/admin/catalogue/packs/{sku}/settings` | Owner, finance. GST rate, HSN, delivery rules |
+| `GET/POST /api/admin/coupons` | Owner, marketing |
+| `GET /api/admin/orders` | Owner, finance, fulfilment |
+| `POST /api/admin/refunds` | Owner. `{ reference, operationId, merchandisePaise, taxPaise, shippingPaise?, reason }` |
+
+Before launch the owner supplies: serviceable PINs and fees, each pack's GST
+rate and HSN code, real lots, and Razorpay test keys for staging.
+
 ## Environments
 
 See `.env.example`. `APP_ENV` is `development`, `staging` or `production`.
 Staging and production refuse the embedded database, refuse the development
-secret, and set secure cookies. Production also refuses payment keys that look
-like test keys. Each environment needs its own database, `AUTH_SECRET` and
+secret, and set secure cookies. Production refuses Razorpay test keys and
+staging refuses live keys. Each environment needs its own database, `AUTH_SECRET` and
 provider keys.
 
 ## Staff access
@@ -111,8 +161,8 @@ both the password and the authenticator code. Roles come from the database:
 |---|---|
 | owner | Everything, including refunds, price exports and staff access |
 | finance | Private prices, exports, full reports, orders, imports |
-| fulfilment | Orders and imports (lots and packing come in Phase 4) |
-| marketing | Aggregate report figures only |
+| fulfilment | Orders, imports, lots (packing screens come in Phase 4) |
+| marketing | Offer codes and aggregate report figures |
 
 Sign-ins, failed attempts, lockouts, exports, imports and refunds are written to
 the `audit_events` table. Five wrong passwords lock an account for 15 minutes.

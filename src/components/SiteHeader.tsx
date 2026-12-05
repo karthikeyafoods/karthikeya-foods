@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { BasketLink } from "./BasketLink";
 import { CategoryNav, navLinkClass } from "./CategoryNav";
 import { Emblem } from "./Logo";
 
@@ -11,12 +12,18 @@ export function SiteHeader() {
           <Emblem size={52} />
           <span className="font-serif text-xl leading-none text-burgundy sm:text-2xl">Karthikeya Foods</span>
         </Link>
-        <form action="/shop" role="search" className="ml-auto hidden w-64 md:block">
+        <form action="/shop" role="search" className="ml-auto hidden w-64 lg:block">
           <label htmlFor="site-search" className="sr-only">
             Search podis and pickles
           </label>
           <input id="site-search" name="q" type="search" placeholder="Search podis and pickles" className="field" />
         </form>
+        <div className="ml-auto flex items-center gap-1 lg:ml-0">
+          <Link href="/account" className="hidden min-h-12 items-center px-3 font-semibold text-burgundy hover:underline sm:inline-flex">
+            Account
+          </Link>
+          <BasketLink />
+        </div>
       </div>
       <nav aria-label="Main" className="page">
         <ul className="-mx-3 flex flex-wrap pb-1 text-[0.95rem]">
@@ -43,7 +50,17 @@ export function SiteHeader() {
               Help
             </Link>
           </li>
-          <li className="md:hidden">
+          <li>
+            <Link href="/track" className={navLinkClass}>
+              Track order
+            </Link>
+          </li>
+          <li className="sm:hidden">
+            <Link href="/account" className={navLinkClass}>
+              Account
+            </Link>
+          </li>
+          <li className="lg:hidden">
             <Link href="/shop#shop-q" className={navLinkClass}>
               Search
             </Link>
