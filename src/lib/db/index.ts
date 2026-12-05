@@ -18,7 +18,13 @@ export type Db = NodePgDatabase<typeof schema>;
 
 const MIGRATIONS_FOLDER = path.join(process.cwd(), "drizzle");
 
-type Handle = { db: Db; close: () => Promise<void>; migrate: () => Promise<void> };
+type Handle = {
+  db: Db;
+  close: () => Promise<void>;
+  migrate: () => Promise<void>;
+  /** The embedded database itself, for backups (null for a server database). */
+  pglite: PGlite | null;
+};
 
 export function openDatabase(databaseUrl: string): Handle {
   if (databaseUrl.startsWith("pglite:")) {
@@ -36,6 +42,7 @@ export function openDatabase(databaseUrl: string): Handle {
       db: db as unknown as Db,
       close: () => client.close(),
       migrate: () => migratePglite(db, { migrationsFolder: MIGRATIONS_FOLDER }),
+      pglite: client,
     };
   }
   const pool = new Pool({ connectionString: databaseUrl, max: 10 });
@@ -44,6 +51,7 @@ export function openDatabase(databaseUrl: string): Handle {
     db,
     close: () => pool.end(),
     migrate: () => migratePg(db, { migrationsFolder: MIGRATIONS_FOLDER }),
+    pglite: null,
   };
 }
 

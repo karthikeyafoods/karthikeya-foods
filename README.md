@@ -13,8 +13,22 @@ Release 1.0 developer sign-off (5 December 2026).
 | 3 Store | Basket, server-priced checkout, Razorpay payments and refunds, stock holds, tracking, accounts | Done (Razorpay test keys and owner data needed) |
 | 4 Staff app | Inventory, fulfilment, orders, refunds, imports, offers, team screens | Done |
 | 5 Finance and reporting | Ledger-based reports, CSV, reconciliation | Done |
-| 6 Handover | API specification, runbooks, restore demo | Next |
+| 6 Handover | API specification, runbooks, backup and restore drill, health check, handover pack | Done (staging demonstration and owner inputs pending, see [docs/handover.md](docs/handover.md)) |
 
+
+## Handover documents
+
+| Document | For |
+|---|---|
+| [docs/handover.md](docs/handover.md) | Deliverables, acceptance evidence, owner inputs, operating targets, open decisions |
+| [docs/deployment.md](docs/deployment.md) | Setting up staging and production, and every release |
+| [docs/api.md](docs/api.md), [docs/openapi.json](docs/openapi.json) | API specification: examples, errors and roles |
+| [docs/reports.md](docs/reports.md) | Report definitions |
+| [docs/runbooks/backup-restore.md](docs/runbooks/backup-restore.md) | Backups, restores and the restore drill |
+| [docs/runbooks/rollback.md](docs/runbooks/rollback.md) | Catalogue, ledger, application and data rollback |
+| [docs/runbooks/daily-checks.md](docs/runbooks/daily-checks.md) | Daily health, orders and reconciliation |
+| [docs/staff-guide.md](docs/staff-guide.md) | Training for each role |
+| [docs/sales-import-template.csv](docs/sales-import-template.csv) | Offline sales import template |
 
 ## Running it locally
 
@@ -27,10 +41,9 @@ npm run staff:create -- --email you@example.com --name "Your Name" --role owner
 npm run dev
 ```
 
-`staff:create` prints a temporary password once. Sign in with
-`POST /api/staff/session`, then set up an authenticator app with
-`POST /api/staff/mfa/enrol` and confirm it with `POST /api/staff/mfa/verify`.
-The staff sign-in screens arrive in Phase 4.
+`staff:create` prints a temporary password once. Sign in at
+`http://localhost:3000/staff/sign-in`, set up an authenticator app, then choose
+your own password.
 
 ## Commands
 
@@ -44,6 +57,11 @@ The staff sign-in screens arrive in Phase 4.
 | `npm run db:migrate` | Apply migrations to `DATABASE_URL` (a deployment step) |
 | `npm run db:seed` | Load the first-batch draft catalogue (safe to re-run; development does this automatically) |
 | `npm run staff:create` | Create a staff account |
+| `npm run db:status` | Migrations applied versus this release, and the health checks |
+| `npm run db:backup` | Back up `DATABASE_URL` (with a manifest of every table) |
+| `npm run db:restore -- --file <backup> --to <empty database>` | Restore into an empty database and verify every table |
+| `npm run db:drill -- --scratch <empty database>` | Backup, restore and compare, with a report |
+| `npm run docs:api` | Regenerate the API docs and import template in `docs/` |
 
 ## Website
 

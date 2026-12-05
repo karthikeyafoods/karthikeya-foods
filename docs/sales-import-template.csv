@@ -1,0 +1,3 @@
+channel,externalOrderId,lineId,saleDate,sku,quantity,unitPricePaise,discountPaise,shippingPaise,customerName,customerPhone,customerEmail,pin,fulfilmentSource,paymentStatus
+retail,TEST-SHOP-0001,1,2026-12-05,KF-PALLI-100,2,13900,0,0,TEST counter sale,,,,counter,paid
+wholesale,TEST-WS-0001,1,2026-12-05,KF-PALLI-100,10,11000,0,0,TEST Example Stores,9876543210,,500001,dispatch,invoiced

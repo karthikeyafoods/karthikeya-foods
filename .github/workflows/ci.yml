@@ -36,6 +36,26 @@ jobs:
           DATABASE_URL: postgres://postgres:ci@localhost:5432/karthikeya_ci
           AUTH_SECRET: ci-only-secret-0123456789abcdefghijklmnop
           SITE_URL: https://staging.example.test
+      - name: Restore drill on a real PostgreSQL server
+        run: |
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          npm run db:seed
+          PGPASSWORD=ci psql -h localhost -U postgres -c "create database karthikeya_restore"
+          npm run db:drill -- --scratch postgres://postgres:ci@localhost:5432/karthikeya_restore --report drill-report.md
+        env:
+          APP_ENV: staging
+          DATABASE_URL: postgres://postgres:ci@localhost:5432/karthikeya_ci
+          AUTH_SECRET: ci-only-secret-0123456789abcdefghijklmnop
+          SITE_URL: https://staging.example.test
+      - name: Keep the drill report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: restore-drill
+          path: drill-report.md
+          if-no-files-found: ignore
       - name: Migrations are in step with the schema
         run: npx drizzle-kit generate --name ci_drift_check && git diff --exit-code --stat drizzle
       - run: npm run build

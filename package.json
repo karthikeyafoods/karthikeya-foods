@@ -13,7 +13,12 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "staff:create": "tsx scripts/create-staff.ts",
-    "db:seed": "tsx scripts/seed.ts"
+    "db:seed": "tsx scripts/seed.ts",
+    "db:backup": "tsx scripts/backup.ts",
+    "db:restore": "tsx scripts/restore.ts",
+    "db:drill": "tsx scripts/drill.ts",
+    "db:status": "tsx scripts/db-status.ts",
+    "docs:api": "tsx scripts/api-docs.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
