@@ -1,34 +1,25 @@
-import { placeOrder, type Fixture } from "@/lib/commerce";
-import { errorJson, readJson } from "@/lib/http";
+import { catalogueResponse } from "@/lib/catalogue-http";
+import { jsonBody, storeContext } from "@/lib/store/http";
+import { placeOrder } from "@/lib/store/orders";
 
-const fixtures: Fixture[] = ["staging-day1", "race-pack", "catalogue"];
-
+/**
+ * Place a website order. Header: Idempotency-Key.
+ * Body: { lines, pin, couponCode?, quoteVersion, contact: { name, email, phone }, address: { line1, line2?, city, state } }
+ */
 export async function POST(request: Request) {
-  const body = await readJson(request);
+  const context = await storeContext(request);
+  if (!context.ok) return context.response;
+  const body = await jsonBody(request);
   if (!body.ok) return body.response;
-  const value = body.value as {
-    fixture?: Fixture;
-    pin?: string;
-    challenge?: string;
-    lines?: unknown;
-    quoteVersion?: string;
-  };
-  if (!value.fixture || !fixtures.includes(value.fixture) || typeof value.pin !== "string" || typeof value.quoteVersion !== "string" || typeof value.challenge !== "string") {
-    return errorJson(400, "invalid_fields", "Order needs a fixture, PIN, contact challenge, lines, and quote version.");
-  }
-  const result = placeOrder({
-    idempotencyKey: request.headers.get("Idempotency-Key") ?? "",
-    fixture: value.fixture,
-    pin: value.pin,
-    challenge: value.challenge,
-    lines: value.lines,
-    quoteVersion: value.quoteVersion,
+  const result = await placeOrder(context.db, {
+    idempotencyKey: request.headers.get("idempotency-key"),
+    lines: body.value.lines,
+    pin: body.value.pin,
+    couponCode: body.value.couponCode,
+    quoteVersion: body.value.quoteVersion,
+    contact: body.value.contact,
+    address: body.value.address,
+    customerId: context.customer?.id ?? null,
   });
-  if (!result.ok) {
-    return errorJson(result.status, result.code, result.message, {
-      blockers: result.blockers,
-      quote: "quote" in result ? result.quote : undefined,
-    });
-  }
-  return Response.json({ ok: true, replayed: result.replayed, order: result.order }, { status: result.status });
+  return catalogueResponse(result, result.ok ? result.status : 200);
 }

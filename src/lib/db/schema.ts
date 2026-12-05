@@ -383,11 +383,23 @@ export const orders = pgTable(
     idempotencyKey: text("idempotency_key"),
     idempotencyPayloadHash: text("idempotency_payload_hash"),
     saleDate: date("sale_date"),
+    contactName: text("contact_name"),
+    /** Stock is held until this time while the customer pays. */
+    holdExpiresAt: ts("hold_expires_at"),
+    paymentProvider: text("payment_provider"),
+    providerOrderId: text("provider_order_id"),
+    /** The captured payment this order was paid with. */
+    providerPaymentId: text("provider_payment_id"),
+    lastPaymentError: text("last_payment_error"),
+    reviewReason: text("review_reason"),
     paidAt: ts("paid_at"),
     createdAt: createdAt(),
   },
   (t) => [
     uniqueIndex("orders_idempotency_idx").on(t.idempotencyKey),
+    uniqueIndex("orders_provider_order_idx").on(t.providerOrderId),
+    index("orders_contact_email_idx").on(t.contactEmail),
+    index("orders_hold_idx").on(t.paymentStatus, t.holdExpiresAt),
     uniqueIndex("orders_channel_external_idx").on(t.channel, t.externalOrderId),
     index("orders_customer_idx").on(t.customerId),
     check("order_currency_inr", sql`${t.currency} = 'INR'`),
@@ -525,4 +537,121 @@ export const financeEvents = pgTable(
     index("finance_kind_date_idx").on(t.kind, t.effectiveDate),
     index("finance_payout_idx").on(t.payoutReference),
   ],
+);
+
+// ---------------------------------------------------------------- delivery & offers
+
+/** Owner-maintained serviceable PIN codes with their delivery fee. */
+export const serviceablePins = pgTable(
+  "serviceable_pins",
+  {
+    pin: text("pin").primaryKey(),
+    feePaise: integer("fee_paise").notNull().default(0),
+    etaDays: integer("eta_days"),
+    active: boolean("active").notNull().default(true),
+    updatedAt: createdAt(),
+  },
+  (t) => [check("pin_six_digits", sql`${t.pin} ~ '^[0-9]{6}$'`), check("pin_fee_nonnegative", sql`${t.feePaise} >= 0`)],
+);
+
+export const couponKind = pgEnum("coupon_kind", ["percent", "flat"]);
+
+/** Dated offers. Empty `skus` means every pack. Percent is in basis points (1000 = 10%). */
+export const coupons = pgTable(
+  "coupons",
+  {
+    code: text("code").primaryKey(),
+    kind: couponKind("kind").notNull(),
+    value: integer("value").notNull(),
+    skus: text("skus").array().notNull().default(sql`'{}'::text[]`),
+    minSubtotalPaise: integer("min_subtotal_paise").notNull().default(0),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at").notNull(),
+    maxUses: integer("max_uses"),
+    usedCount: integer("used_count").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    campaignId: text("campaign_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [check("coupon_value_positive", sql`${t.value} > 0`)],
+);
+
+// ---------------------------------------------------------------- customer sign-in & order challenges
+
+export const codePurpose = pgEnum("code_purpose", ["sign_in", "track_order"]);
+
+/** One-time codes sent to a customer's recorded email or phone. Only the hash is kept. */
+export const customerCodes = pgTable(
+  "customer_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    purpose: codePurpose("purpose").notNull(),
+    /** Normalised email or phone the code was sent to. */
+    destination: text("destination").notNull(),
+    orderId: uuid("order_id").references(() => orders.id),
+    codeHash: text("code_hash").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    expiresAt: ts("expires_at").notNull(),
+    usedAt: ts("used_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("customer_codes_lookup_idx").on(t.purpose, t.destination)],
+);
+
+export const customerSessions = pgTable(
+  "customer_sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => customers.id),
+    expiresAt: ts("expires_at").notNull(),
+    revokedAt: ts("revoked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("customer_sessions_customer_idx").on(t.customerId)],
+);
+
+// ---------------------------------------------------------------- background jobs
+
+export const jobStatus = pgEnum("job_status", ["queued", "running", "done", "failed"]);
+
+/**
+ * Retryable background work (notifications, hold expiry follow-ups).
+ * A worker claims due rows; failures back off and retry up to maxAttempts.
+ */
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kind: text("kind").notNull(),
+    payload: jsonb("payload").notNull(),
+    /** Optional dedupe key: the same key is only queued once. */
+    dedupeKey: text("dedupe_key").unique(),
+    status: jobStatus("status").notNull().default("queued"),
+    runAt: ts("run_at").notNull().defaultNow(),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(8),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    finishedAt: ts("finished_at"),
+  },
+  (t) => [index("jobs_due_idx").on(t.status, t.runAt)],
+);
+
+/** What was sent to customers, for support and for checking in development. */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    channel: text("channel").notNull(),
+    destination: text("destination").notNull(),
+    template: text("template").notNull(),
+    orderId: uuid("order_id").references(() => orders.id),
+    /** Never holds one-time codes. */
+    summary: text("summary").notNull(),
+    provider: text("provider").notNull(),
+    sentAt: createdAt(),
+  },
+  (t) => [index("notifications_order_idx").on(t.orderId)],
 );
