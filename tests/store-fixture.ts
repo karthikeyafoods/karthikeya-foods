@@ -14,7 +14,7 @@ export const TEST_PIN = "500001";
 export const FAR_PIN = "110001";
 export const UNLISTED_PIN = "999999";
 
-async function sell(db: Db, owner: Actor, slug: string, sku: string, mrpPaise: number, sellingPricePaise: number) {
+export async function sell(db: Db, owner: Actor, slug: string, sku: string, mrpPaise: number, sellingPricePaise: number) {
   const row = (await staffCatalogue(db, true)).find((item) => item.slug === slug)!;
   const text = await draftProduct(db, owner, slug, {
     baseRevision: row.latestRevision,

@@ -12,8 +12,8 @@ Release 1.0 developer sign-off (5 December 2026).
 | 2 Brand site | Brand tokens, logo, home, shop, product, story, serving ideas, help and policy pages | Done (copy awaiting owner approval) |
 | 3 Store | Basket, server-priced checkout, Razorpay payments and refunds, stock holds, tracking, accounts | Done (Razorpay test keys and owner data needed) |
 | 4 Staff app | Inventory, fulfilment, orders, refunds, imports, offers, team screens | Done |
-| 5 Finance and reporting | Ledger-based reports, CSV, reconciliation | Next |
-| 6 Handover | API specification, runbooks, restore demo | — |
+| 5 Finance and reporting | Ledger-based reports, CSV, reconciliation | Done |
+| 6 Handover | API specification, runbooks, restore demo | Next |
 
 
 ## Running it locally
@@ -158,9 +158,9 @@ both the password and the authenticator code. Roles come from the database:
 | Role | Can |
 |---|---|
 | owner | Everything, including refunds, price exports and staff access |
-| finance | Private prices, exports, full reports, orders, imports |
+| finance | Private prices, exports, full reports and CSV, costs, reconciliation, collections, expenses, orders, imports |
 | fulfilment | Orders, imports, lots, packing, dispatch and returns |
-| marketing | Product text drafts, offer drafts (owner approves) and aggregate report figures |
+| marketing | Product text drafts, offer drafts (owner approves), aggregate sales and growth figures (no costs, records or CSV), campaign spend |
 
 Sign-ins, failed attempts, lockouts, exports, imports and refunds are written to
 the `audit_events` table. Five wrong passwords lock an account for 15 minutes.
@@ -190,3 +190,50 @@ person's role allows; every action is checked again on the server.
 | Offers | Dated website codes with eligible SKUs, minimum basket, use limit and discount budget. Marketing drafts are inactive until the owner approves |
 | Delivery PINs | Serviceable PINs with fee and delivery days; owner edits |
 | Team | Owner adds members, changes roles, disables, resets access |
+| Reports | Sales and contribution, by SKU, cash and payouts, customers and campaigns. Filters for period, channel, SKU and campaign; every amount opens the records behind it; CSV for owner and finance |
+| Finance | Gateway payouts and bank deposits, trade invoices and collections, unit costs, discrepancies, ledger with reversals |
+
+## Finance and reporting
+
+Every report is built from stored records, mainly the append-only ledger
+(`finance_events`). Nothing is typed in as a total. Ledger rows are never
+edited; a mistake is put right with a reversal row that points at the original.
+Money is integer paise, and prices include GST.
+
+**When a sale counts** (dates are IST):
+
+| Item | Counted on |
+|---|---|
+| Website order | Payment capture date |
+| Credit (wholesale) sale | Date of the credit invoice |
+| Paid phone, WhatsApp or retail sale | Sale date |
+| Refund | Date the refund was created, in the same channel as the sale |
+| Restocked return | Cost added back on the date the return was reviewed |
+| Courier, packing and gateway fees | The order's sale date |
+
+Net merchandise sales exclude GST and delivery. Gross margin is net sales less
+product cost, using the unit cost version in force on the sale date.
+Contribution before marketing is gross margin plus delivery revenue, less
+courier, packing and gateway fees. If any cost is missing, the report says
+"costs incomplete" and lists the gaps instead of treating them as zero.
+Contribution is not shown with a SKU filter, because order-level costs cannot
+be split by SKU fairly.
+
+**Reconciliation.**
+1. Record each gateway settlement with its capture, refund and fee lines. The lines must add up to the amount paid out.
+2. Add the bank deposit (UTR) and match it to the payout. If the amounts differ, the match is refused and a discrepancy is opened, so someone can be assigned to it and resolve it.
+3. Trade invoices are settled by recording collections. An order becomes paid when nothing is left outstanding.
+4. Collections, payouts, deposits, expenses and marketing spend can be reversed with a reason. A payout cannot be reversed while a deposit is matched to it.
+
+| Endpoint | Who |
+|---|---|
+| `GET /api/admin/reports/{sales\|sku\|cash\|growth}?from=&to=&channel=&sku=&campaign=` | Owner, finance; marketing gets `sales` and `growth` totals only |
+| `…?format=csv` | Owner, finance. Audited; cells that could run as spreadsheet formulas are escaped |
+| `GET/POST /api/admin/finance/costs` | Owner, finance. Unit cost versions per SKU |
+| `GET /api/admin/finance/invoices`, `POST /api/admin/orders/{ref}/collections` | Owner, finance |
+| `GET/POST /api/admin/finance/payouts`, `GET …/payouts/{ref}` | Owner, finance |
+| `GET/POST /api/admin/finance/deposits`, `POST/DELETE …/deposits/{ref}/match` | Owner, finance |
+| `GET/POST /api/admin/finance/discrepancies`, `POST …/discrepancies/{id}` | Owner, finance |
+| `GET/POST /api/admin/finance/ledger` | Owner, finance. Recent entries; reverse one with `{ reference, reason }` |
+| `POST /api/admin/finance/spend` | Marketing spend: owner, finance, marketing. Other expenses: owner, finance |
+| `POST /api/admin/orders/{ref}/parcel-costs` | Owner, finance. Courier and packing cost per parcel (can also be entered at dispatch) |

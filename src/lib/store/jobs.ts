@@ -57,19 +57,20 @@ export async function enqueue(
     .onConflictDoNothing({ target: jobs.dedupeKey });
 }
 
-export async function queueMessage(tx: Exec, message: Message, dedupeKey?: string): Promise<void> {
+/** `now` is when the message is due: the caller's clock, so tests with a fixed clock see it as due. */
+export async function queueMessage(tx: Exec, message: Message, dedupeKey?: string, now = new Date()): Promise<void> {
   const { code, ...rest } = message;
-  await enqueue(tx, "notify", { ...rest, ...(code ? { codeEnc: encryptSecret(code, env().authSecret) } : {}) }, { dedupeKey });
+  await enqueue(tx, "notify", { ...rest, ...(code ? { codeEnc: encryptSecret(code, env().authSecret) } : {}) }, { dedupeKey, runAt: now });
 }
 
 /** Tell every active owner account (order needs review, duplicate payment, …). */
-export async function alertOwners(tx: Exec, orderId: string | null, summary: string, dedupeKey: string): Promise<void> {
+export async function alertOwners(tx: Exec, orderId: string | null, summary: string, dedupeKey: string, now = new Date()): Promise<void> {
   const owners = await tx
     .select({ email: staffUsers.email })
     .from(staffUsers)
     .where(and(eq(staffUsers.role, "owner"), sql`${staffUsers.disabledAt} is null`));
   for (const owner of owners) {
-    await queueMessage(tx, { channel: "email", destination: owner.email, template: "owner_alert", orderId, summary }, `${dedupeKey}:${owner.email}`);
+    await queueMessage(tx, { channel: "email", destination: owner.email, template: "owner_alert", orderId, summary }, `${dedupeKey}:${owner.email}`, now);
   }
 }
 

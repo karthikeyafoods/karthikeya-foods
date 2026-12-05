@@ -8,7 +8,6 @@ import {
   matchesQuery,
 } from "@/lib/catalogue";
 import { formatAov, formatInr } from "@/lib/money";
-import { stagingReport } from "@/lib/reports";
 
 describe("first-batch catalogue", () => {
   const podis = catalogue.filter((item) => item.category === "podi");
@@ -54,29 +53,4 @@ describe("first-batch catalogue", () => {
   });
 });
 
-describe("staging finance example from the sign-off", () => {
-  it("day 1 matches the expected table", () => {
-    const day1 = stagingReport("day-1");
-    expect(day1.website).toMatchObject({
-      netMerchandiseSalesPaise: 18_000,
-      paidOrders: 1,
-      paidAovPaise: 18_000,
-      grossMarginPaise: 10_000,
-      contributionBeforeMarketingPaise: 7_600,
-    });
-    expect(day1.allChannels).toMatchObject({
-      netMerchandiseSalesPaise: 28_000,
-      paidOrders: 2,
-      paidAovPaise: 14_000,
-      grossMarginPaise: 16_500,
-      contributionBeforeMarketingPaise: 14_100,
-    });
-  });
-
-  it("after the day-2 refund: ₹190 net sales, ₹51 contribution, ₹100.50 payout", () => {
-    const both = stagingReport("both-days");
-    expect(both.allChannels.netMerchandiseSalesPaise).toBe(19_000);
-    expect(both.allChannels.contributionBeforeMarketingPaise).toBe(5_100);
-    expect(both.payoutPaise).toBe(10_050);
-  });
-});
+// The worked finance example now runs against the database in tests/finance.test.ts.

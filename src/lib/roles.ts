@@ -24,6 +24,8 @@ export const PERMISSIONS = {
   "delivery.manage": ["owner"],
   "offers.manage": ["owner", "marketing"],
   "refunds.approve": ["owner"],
+  "finance.manage": ["owner", "finance"],
+  "marketing.spend": ["owner", "finance", "marketing"],
   "reports.full": ["owner", "finance"],
   "reports.aggregate": ["owner", "finance", "marketing"],
   "staff.manage": ["owner"],

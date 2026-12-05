@@ -76,7 +76,7 @@ export async function applyCapture(tx: Exec, providerOrderId: string, payment: P
 
   if (order.providerPaymentId) {
     // A second, separate payment for an order that is already paid.
-    await alertOwners(tx, order.id, `Order ${order.reference} was paid twice (${formatInr(payment.amountPaise)} extra). Refund the second payment.`, `duplicate:${payment.id}`);
+    await alertOwners(tx, order.id, `Order ${order.reference} was paid twice (${formatInr(payment.amountPaise)} extra). Refund the second payment.`, `duplicate:${payment.id}`, now);
     return "duplicate";
   }
 
@@ -114,7 +114,7 @@ export async function applyCapture(tx: Exec, providerOrderId: string, payment: P
     .where(eq(orders.id, order.id));
 
   if (review) {
-    await alertOwners(tx, order.id, `Order ${order.reference} needs review: ${review}`, `review:${order.id}`);
+    await alertOwners(tx, order.id, `Order ${order.reference} needs review: ${review}`, `review:${order.id}`, now);
     return "review";
   }
   if (order.contactEmail) {
@@ -128,6 +128,7 @@ export async function applyCapture(tx: Exec, providerOrderId: string, payment: P
         summary: `Order ${order.reference} confirmed, ${formatInr(order.grandTotalPaise)} paid.`,
       },
       `order-confirmed:${order.id}`,
+      now,
     );
   }
   return "paid";
