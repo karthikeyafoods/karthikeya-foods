@@ -27,6 +27,8 @@ export type Env = {
   secureCookies: boolean;
   /** Public origin used in the sitemap and pack QR codes, e.g. https://karthikeyafoods.in */
   siteUrl: string;
+  /** Development only: STAFF_MFA=off signs staff in with a password alone. Never allowed elsewhere. */
+  skipStaffMfa: boolean;
   /** Resend email. Null means messages are recorded but not sent. */
   email: { resendApiKey: string; from: string; replyTo: string | null } | null;
 };
@@ -88,6 +90,13 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
   }
   if (deployed && !siteUrl.startsWith("https://")) throw new EnvError("SITE_URL must use https outside development.");
 
+  const staffMfa = (source.STAFF_MFA || "on").toLowerCase();
+  if (staffMfa !== "on" && staffMfa !== "off") throw new EnvError("STAFF_MFA must be on or off.");
+  if (staffMfa === "off" && appEnv !== "development") {
+    throw new EnvError("STAFF_MFA=off is for local development only. Staff need their authenticator app in staging and production.");
+  }
+  const skipStaffMfa = staffMfa === "off";
+
   const resendApiKey = source.RESEND_API_KEY || "";
   const from = (source.EMAIL_FROM || "").trim();
   const replyTo = (source.EMAIL_REPLY_TO || "").trim() || null;
@@ -107,6 +116,7 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     cronSecret,
     secureCookies: deployed,
     siteUrl,
+    skipStaffMfa,
     email,
   };
 }
