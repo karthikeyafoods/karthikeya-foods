@@ -636,18 +636,9 @@ export function verifyPayment(input: {
   return { ok: true, status: 200, replayed: false, order: publicOrder(order) };
 }
 
-export function listOrdersForStaff(role: "owner" | "finance" | "fulfilment" | "marketing") {
-  if (role === "marketing") {
-    return { ok: false as const, status: 403, code: "forbidden", message: "Marketing can see aggregate results, not customer orders." };
-  }
-  return {
-    ok: true as const,
-    orders: state().orders.map((order) => ({
-      ...publicOrder(order),
-      challenge: order.challenge,
-      pin: order.pin,
-    })),
-  };
+/** Role checks happen in the route. The guest contact check is never shown to staff. */
+export function listOrdersForStaff() {
+  return state().orders.map((order) => ({ ...publicOrder(order), pin: order.pin }));
 }
 
 export function trackOrder(reference: string, challenge: string) {
@@ -664,17 +655,14 @@ export function trackOrder(reference: string, challenge: string) {
   };
 }
 
+/** Owner authorisation is enforced by the route (permission "refunds.approve"). */
 export function postRefund(input: {
-  role: "owner" | "finance" | "fulfilment" | "marketing";
   orderId: string;
   operationId: string;
   merchandisePaise: number;
   taxPaise: number;
   reason: string;
 }) {
-  if (input.role !== "owner") {
-    return { ok: false as const, status: 403, code: "owner_required", message: "Only the owner can authorise a refund." };
-  }
   if (!input.operationId || !input.reason) {
     return { ok: false as const, status: 400, code: "invalid_fields", message: "A stable operation id and a reason are required." };
   }
