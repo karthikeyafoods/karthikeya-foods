@@ -11,6 +11,8 @@ const NAV: Array<{ href: string; label: string; permission?: Permission }> = [
   { href: "/staff/orders", label: "Orders", permission: "orders.view" },
   { href: "/staff/inventory", label: "Inventory", permission: "inventory.manage" },
   { href: "/staff/imports", label: "Imports", permission: "orders.import" },
+  { href: "/staff/reports", label: "Reports", permission: "reports.aggregate" },
+  { href: "/staff/finance", label: "Finance", permission: "finance.manage" },
   { href: "/staff/catalogue", label: "Catalogue", permission: "catalogue.view" },
   { href: "/staff/offers", label: "Offers", permission: "offers.manage" },
   { href: "/staff/delivery", label: "Delivery PINs", permission: "orders.view" },

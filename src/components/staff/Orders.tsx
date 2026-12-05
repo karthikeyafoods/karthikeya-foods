@@ -59,7 +59,22 @@ export function Today() {
           </Link>
         </Panel>
       ) : null}
-      {!can("orders.view") && !can("inventory.manage") ? <Notice>Use the menu above for the screens your role can open.</Notice> : null}
+      {can("reports.aggregate") ? (
+        <Panel title="Results">
+          <Link href="/staff/reports" className="text-sm">
+            Open sales, margin and campaign reports
+          </Link>
+          {can("finance.manage") ? (
+            <>
+              {" · "}
+              <Link href="/staff/finance" className="text-sm">
+                Payouts, invoices and costs
+              </Link>
+            </>
+          ) : null}
+        </Panel>
+      ) : null}
+      {!can("orders.view") && !can("inventory.manage") && !can("reports.aggregate") ? <Notice>Use the menu above for the screens your role can open.</Notice> : null}
     </div>
   );
 }
@@ -194,6 +209,7 @@ type Detail = {
   };
   lines: Array<{ id: string; sku: string; name: string; quantity: number; unitPricePaise: number; discountPaise: number; taxPaise: number; lots: Array<{ lotCode: string; bestBefore: string; quantity: number }> }>;
   refunds: Array<{ id: string; state: string; merchandisePaise: number; taxPaise: number; shippingPaise: number; reason: string }>;
+  parcels: Array<{ carrier: string | null; trackingNumber: string | null; courierCostPaise: number | null; packagingCostPaise: number | null }>;
   plan: { picks: Array<{ orderLineId: string; sku: string; lotCode: string; bestBefore: string; quantity: number; fromHold: boolean }>; short: Array<{ sku: string; missing: number }> } | null;
   events: Array<{ at: string; kind: string; title: string; detail?: string; actor?: string | null }>;
 };
@@ -208,7 +224,7 @@ export function OrderDetail() {
     detail.reload();
   };
   if (!detail.data) return <Loading state={detail} />;
-  const { order, lines, plan, events, refunds } = detail.data;
+  const { order, lines, plan, events, refunds, parcels } = detail.data;
   const base = `/api/admin/orders/${order.reference}`;
   const dispatchable = plan != null;
   const sent = lines.flatMap((line) => line.lots.map((lot) => ({ ...lot, sku: line.sku })));
@@ -309,7 +325,16 @@ export function OrderDetail() {
               submitLabel="Record dispatch and email the customer"
               className="sm:grid-cols-3"
               onSubmit={async (form) => {
-                const result = await act(`${base}/dispatch`, { carrier: text(form, "carrier") || null, trackingNumber: text(form, "trackingNumber") || null, trackingUrl: text(form, "trackingUrl") || null });
+                const courier = toPaise(form.get("courierCost"));
+                const packing = toPaise(form.get("packagingCost"));
+                if (Number.isNaN(courier) || Number.isNaN(packing)) return "Enter costs in rupees, like 45 or 45.50.";
+                const result = await act(`${base}/dispatch`, {
+                  carrier: text(form, "carrier") || null,
+                  trackingNumber: text(form, "trackingNumber") || null,
+                  trackingUrl: text(form, "trackingUrl") || null,
+                  courierCostPaise: courier,
+                  packagingCostPaise: packing,
+                });
                 if (result.ok) done("Dispatched. The customer has been sent the tracking details.")();
                 return result;
               }}
@@ -323,6 +348,12 @@ export function OrderDetail() {
               <Field label="Tracking link (https)" hint="Optional">
                 <input className="field" name="trackingUrl" type="url" />
               </Field>
+              <Field label="Courier charge (₹)" hint="If known now; finance can add it later">
+                <input className="field" name="courierCost" inputMode="decimal" />
+              </Field>
+              <Field label="Box and packing (₹)" hint="Optional">
+                <input className="field" name="packagingCost" inputMode="decimal" />
+              </Field>
             </StaffForm>
           )}
         </Panel>
@@ -331,6 +362,33 @@ export function OrderDetail() {
       {order.fulfilmentStatus === "dispatched" && can("fulfilment.dispatch") ? (
         <Panel title="Delivery">
           <ActionButton label="Mark delivered" run={() => act(`${base}/delivered`)} done={done("Marked delivered.")} />
+        </Panel>
+      ) : null}
+
+      {parcels.length && can("finance.manage") ? (
+        <Panel title="Parcel costs">
+          <p className="mb-2 text-sm">
+            {parcels.map((parcel) => `${parcel.carrier ?? "Parcel"}${parcel.trackingNumber ? ` ${parcel.trackingNumber}` : ""}: courier ${rupees(parcel.courierCostPaise)}, packing ${rupees(parcel.packagingCostPaise)}`).join(" · ")}
+          </p>
+          <StaffForm
+            submitLabel="Save parcel costs"
+            className="sm:grid-cols-2 sm:items-end"
+            onSubmit={async (form) => {
+              const courier = toPaise(form.get("courier"));
+              const packing = toPaise(form.get("packing"));
+              if (Number.isNaN(courier) || Number.isNaN(packing)) return "Enter costs in rupees, like 45 or 45.50.";
+              const result = await act(`${base}/parcel-costs`, { courierCostPaise: courier, packagingCostPaise: packing });
+              if (result.ok) done("Parcel costs saved.")();
+              return result;
+            }}
+          >
+            <Field label="Courier charge (₹)">
+              <input className="field" name="courier" inputMode="decimal" defaultValue={parcels[0].courierCostPaise != null ? (parcels[0].courierCostPaise / 100).toFixed(2) : ""} />
+            </Field>
+            <Field label="Box and packing (₹)">
+              <input className="field" name="packing" inputMode="decimal" defaultValue={parcels[0].packagingCostPaise != null ? (parcels[0].packagingCostPaise / 100).toFixed(2) : ""} />
+            </Field>
+          </StaffForm>
         </Panel>
       ) : null}
 

@@ -488,6 +488,10 @@ export const shipments = pgTable("shipments", {
   dispatchedBy: uuid("dispatched_by")
     .notNull()
     .references(() => staffUsers.id),
+  /** What the courier charged for this parcel, when known. Null means not entered yet. */
+  courierCostPaise: integer("courier_cost_paise"),
+  /** Outer box, tape and filler for this parcel. */
+  packagingCostPaise: integer("packaging_cost_paise"),
 });
 
 // ---------------------------------------------------------------- payments, refunds, finance
@@ -570,6 +574,26 @@ export const financeEvents = pgTable(
     index("finance_payout_idx").on(t.payoutReference),
   ],
 );
+
+export const discrepancyStatus = pgEnum("discrepancy_status", ["open", "resolved"]);
+
+/** Money that does not add up, assigned to someone to investigate. */
+export const financeDiscrepancies = pgTable("finance_discrepancies", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** What it is about, e.g. "bank:UTR123" or "payout:setl_ABC". */
+  subject: text("subject").notNull(),
+  differencePaise: integer("difference_paise").notNull(),
+  description: text("description").notNull(),
+  status: discrepancyStatus("status").notNull().default("open"),
+  assignedTo: uuid("assigned_to").references(() => staffUsers.id),
+  createdBy: uuid("created_by")
+    .notNull()
+    .references(() => staffUsers.id),
+  createdAt: createdAt(),
+  resolvedBy: uuid("resolved_by").references(() => staffUsers.id),
+  resolvedAt: ts("resolved_at"),
+  resolution: text("resolution"),
+});
 
 // ---------------------------------------------------------------- delivery & offers
 

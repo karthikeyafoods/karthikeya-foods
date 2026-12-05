@@ -95,7 +95,7 @@ export async function dispatchOrder(
   db: Exec,
   actor: Actor,
   reference: string,
-  input: { carrier?: unknown; trackingNumber?: unknown; trackingUrl?: unknown },
+  input: { carrier?: unknown; trackingNumber?: unknown; trackingUrl?: unknown; courierCostPaise?: unknown; packagingCostPaise?: unknown },
   now = new Date(),
 ): Promise<{ ok: true; picks: Pick[] } | Failure> {
   const clean = (value: unknown, max: number) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
@@ -104,6 +104,10 @@ export async function dispatchOrder(
   const trackingUrl = clean(input.trackingUrl, 500);
   if (!carrier && !trackingNumber) return fail(400, "invalid_fields", "Enter the carrier or a tracking number (or both).");
   if (trackingUrl && !/^https:\/\/[^\s]+$/.test(trackingUrl)) return fail(400, "invalid_fields", "The tracking link must start with https://.");
+  const cost = (value: unknown) => (value === undefined || value === null || value === "" ? null : Number.isInteger(value) && (value as number) >= 0 ? (value as number) : Number.NaN);
+  const courierCostPaise = cost(input.courierCostPaise);
+  const packagingCostPaise = cost(input.packagingCostPaise);
+  if (Number.isNaN(courierCostPaise) || Number.isNaN(packagingCostPaise)) return fail(400, "invalid_fields", "Courier and packing costs are whole paise, 0 or more.");
 
   try {
     return await db.transaction(async (tx) => {
@@ -121,7 +125,7 @@ export async function dispatchOrder(
         await tx.insert(orderLineLots).values({ orderLineId: pick.orderLineId, lotId: pick.lotId, quantity: pick.quantity });
       }
       await tx.update(reservations).set({ status: "consumed" }).where(and(eq(reservations.orderId, order.id), eq(reservations.status, "live")));
-      await tx.insert(shipments).values({ orderId: order.id, carrier, trackingNumber, trackingUrl, dispatchedAt: now, dispatchedBy: actor.id });
+      await tx.insert(shipments).values({ orderId: order.id, carrier, trackingNumber, trackingUrl, dispatchedAt: now, dispatchedBy: actor.id, courierCostPaise, packagingCostPaise });
       await tx.update(orders).set({ fulfilmentStatus: "dispatched" }).where(eq(orders.id, order.id));
       await audit(tx, {
         actor,
@@ -141,6 +145,7 @@ export async function dispatchOrder(
             summary: `Order ${order.reference} dispatched${carrier ? ` with ${carrier}` : ""}${trackingNumber ? `, tracking ${trackingNumber}` : ""}.`,
           },
           `dispatched:${order.id}`,
+          now,
         );
       }
       return { ok: true as const, picks: plan.picks };
@@ -244,7 +249,7 @@ export async function resolveReview(db: Exec, actor: Actor, reference: string, i
       await tx.update(orders).set({ paymentStatus: "paid", reviewReason: null }).where(eq(orders.id, order.id));
       await audit(tx, { actor, action: "order.review_accepted", entityType: "order", entityId: order.reference, reason: note, before: { reviewReason: order.reviewReason } });
       if (order.contactEmail) {
-        await queueMessage(tx, { channel: "email", destination: order.contactEmail, template: "order_confirmed", orderId: order.id, summary: `Order ${order.reference} confirmed.` }, `order-confirmed:${order.id}`);
+        await queueMessage(tx, { channel: "email", destination: order.contactEmail, template: "order_confirmed", orderId: order.id, summary: `Order ${order.reference} confirmed.` }, `order-confirmed:${order.id}`, now);
       }
       return { ok: true as const };
     });

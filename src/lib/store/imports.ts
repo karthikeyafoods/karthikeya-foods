@@ -16,7 +16,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { audit } from "../audit";
 import type { Actor } from "../catalogue-store";
 import type { Db } from "../db";
-import { costVersions, orderLineLots, orderLines, orders, priceRevisions, productRevisions, products, reservations, stockMovements, variants } from "../db/schema";
+import { costVersions, financeEvents, orderLineLots, orderLines, orders, priceRevisions, productRevisions, products, reservations, stockMovements, variants } from "../db/schema";
 import { Abort, fail, isUniqueViolation, istDate, newOrderReference, normaliseEmail, normalisePhone, type Failure } from "./common";
 import { packingPlan } from "./fulfilment";
 import { availableUnits, reserveForOrder } from "./inventory";
@@ -286,7 +286,7 @@ export async function importOrders(
             taxPaise: priced.reduce((sum, line) => sum + line.taxPaise, 0),
             grandTotalPaise: gross - discount + order.shippingPaise,
             saleDate: order.saleDate,
-            paidAt: order.paymentStatus === "paid" ? now : null,
+            paidAt: order.paymentStatus === "paid" ? new Date(`${order.saleDate}T12:00:00+05:30`) : null,
           })
           .returning();
         const costs = await tx.select().from(costVersions).where(inArray(costVersions.variantId, priced.map((line) => line.variantId)));
@@ -317,6 +317,21 @@ export async function importOrders(
             await tx.insert(orderLineLots).values({ orderLineId: pick.orderLineId, lotId: pick.lotId, quantity: pick.quantity });
           }
           await tx.update(reservations).set({ status: "consumed" }).where(and(eq(reservations.orderId, created.id), eq(reservations.status, "live")));
+        }
+        // Money ledger: a credit sale posts its invoice (recognised now, collected later);
+        // a sale already paid offline records the cash taken.
+        if (order.paymentStatus === "invoiced" || order.paymentStatus === "paid") {
+          const invoiced = order.paymentStatus === "invoiced";
+          await tx.insert(financeEvents).values({
+            kind: invoiced ? "credit_invoice" : "collection",
+            reference: `${invoiced ? "invoice" : "sale"}:${created.reference}`,
+            effectiveDate: order.saleDate,
+            amountPaise: created.grandTotalPaise,
+            orderId: created.id,
+            channel: order.channel,
+            memo: `${order.channel} ${order.externalOrderId}`,
+            actorStaffId: actor.id,
+          });
         }
         return created.reference;
       });

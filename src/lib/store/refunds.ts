@@ -76,6 +76,7 @@ export async function applyProviderRefund(tx: Exec, providerRefund: { id: string
       tx,
       { channel: "email", destination: order.contactEmail, template: "refund_completed", orderId: order.id, summary: `Refund of ${formatInr(totalOf(refund))} on order ${order.reference} sent to your original payment method.` },
       `refund-done:${refund.id}`,
+      now,
     );
   }
   return "completed";
@@ -147,7 +148,7 @@ export async function createRefund(
         }
         const [created] = await tx
           .insert(refunds)
-          .values({ operationId, orderId: order.id, ...wanted, reason, approvedBy: actor.id })
+          .values({ operationId, orderId: order.id, ...wanted, reason, approvedBy: actor.id, createdAt: now })
           .returning();
         await updateRefundStatus(tx, order.id);
         await audit(tx, { actor, action: "refund.approved", entityType: "order", entityId: order.reference, reason, after: { operationId, ...wanted } });

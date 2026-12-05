@@ -192,7 +192,9 @@ export function Loading({ state }: { state: { loading: boolean; error: string | 
 }
 
 export const rupees = (paise: number | null | undefined) =>
-  paise == null ? "—" : `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  paise == null
+    ? "—"
+    : `${paise < 0 ? "−" : ""}₹${(Math.abs(paise) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** "129.50" → 12950; blank → null; anything else → NaN. */
 export function toPaise(value: FormDataEntryValue | null): number | null {

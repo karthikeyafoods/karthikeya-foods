@@ -157,6 +157,7 @@ export async function staffOrderDetail(db: Exec, reference: string, now = new Da
     order,
     lines: lines.map((line) => ({ ...line, lots: sentLots.filter((lot) => lot.orderLineId === line.id) })),
     refunds: refundRows.map(({ refund }) => refund),
+    parcels: shipped.map(({ shipment }) => ({ carrier: shipment.carrier, trackingNumber: shipment.trackingNumber, courierCostPaise: shipment.courierCostPaise, packagingCostPaise: shipment.packagingCostPaise })),
     plan: canPack ? await packingPlan(db, order, now) : null,
     events,
   };

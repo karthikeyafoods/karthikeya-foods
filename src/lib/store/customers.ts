@@ -102,7 +102,7 @@ export async function requestTrackingCode(
         orderId: order.id,
         summary: `Order tracking code for ${order.reference}.`,
         code: issued.code,
-      });
+      }, undefined, now);
       return { ok: true, challengeId: issued.id, message: GENERIC_SENT };
     }
   }
@@ -155,7 +155,7 @@ export async function requestSignInCode(db: Db, emailInput: unknown, now = new D
   if (!email) return fail(400, "invalid_fields", "Enter a valid email address.");
   const issued = await issueCode(db, "sign_in", email, null, now);
   if (!issued) return { ok: true, challengeId: randomUUID(), message: GENERIC_SENT };
-  await queueMessage(db, { channel: "email", destination: email, template: "sign_in_code", orderId: null, summary: "Sign-in code for your Karthikeya Foods account.", code: issued.code });
+  await queueMessage(db, { channel: "email", destination: email, template: "sign_in_code", orderId: null, summary: "Sign-in code for your Karthikeya Foods account.", code: issued.code }, undefined, now);
   return { ok: true, challengeId: issued.id, message: "We have sent a 6-digit code to your email. It expires in 10 minutes." };
 }
 
