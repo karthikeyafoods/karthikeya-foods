@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Native/WASM database drivers load at runtime instead of being bundled.
+  serverExternalPackages: ["@electric-sql/pglite", "pg"],
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

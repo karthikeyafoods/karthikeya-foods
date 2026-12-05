@@ -1,12 +1,9 @@
+import { requireStaff } from "@/lib/auth/request";
 import { catalogue } from "@/lib/catalogue";
-import { errorJson } from "@/lib/http";
-import { readStaffRole } from "@/lib/roles";
 
-export function GET(request: Request) {
-  const role = readStaffRole(request);
-  if (role !== "owner" && role !== "finance") {
-    return errorJson(403, "forbidden", "Trade rates are limited to the owner and finance.");
-  }
+export async function GET(request: Request) {
+  const auth = await requireStaff(request, "catalogue.view_private_prices");
+  if (!auth.ok) return auth.response;
   return Response.json({
     products: catalogue.map((item) => ({
       sku: item.sku,

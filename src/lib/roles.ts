@@ -1,10 +1,30 @@
 export const STAFF_ROLES = ["owner", "finance", "fulfilment", "marketing"] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
 
-export function readStaffRole(request: Request): StaffRole | null {
-  const value = request.headers.get("x-staff-role");
-  if (value && (STAFF_ROLES as readonly string[]).includes(value)) {
-    return value as StaffRole;
-  }
-  return null;
+/**
+ * Server-enforced permissions from the sign-off.
+ * Owner approves prices, publishing, refunds, team access and exports.
+ * Finance enters costs, reconciles payouts and exports financial reports.
+ * Fulfilment handles lots, packing and necessary delivery details.
+ * Marketing drafts copy and sees aggregate results.
+ */
+export const PERMISSIONS = {
+  "catalogue.view_private_prices": ["owner", "finance"],
+  "catalogue.export_prices": ["owner", "finance"],
+  "orders.view": ["owner", "finance", "fulfilment"],
+  "orders.import": ["owner", "finance", "fulfilment"],
+  "refunds.approve": ["owner"],
+  "reports.full": ["owner", "finance"],
+  "reports.aggregate": ["owner", "finance", "marketing"],
+  "staff.manage": ["owner"],
+} as const satisfies Record<string, readonly StaffRole[]>;
+
+export type Permission = keyof typeof PERMISSIONS;
+
+export function rolesFor(permission: Permission): readonly StaffRole[] {
+  return PERMISSIONS[permission];
+}
+
+export function can(role: StaffRole, permission: Permission): boolean {
+  return (PERMISSIONS[permission] as readonly StaffRole[]).includes(role);
 }
