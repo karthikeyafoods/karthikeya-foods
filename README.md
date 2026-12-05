@@ -21,7 +21,8 @@ Release 1.0 developer sign-off (5 December 2026).
 | Document | For |
 |---|---|
 | [docs/handover.md](docs/handover.md) | Deliverables, acceptance evidence, owner inputs, operating targets, open decisions |
-| [docs/deployment.md](docs/deployment.md) | Setting up staging and production, and every release |
+| [docs/environments.md](docs/environments.md) | Development, staging and production on Railway, step by step |
+| [docs/deployment.md](docs/deployment.md) | What any host needs, and the release checklist |
 | [docs/api.md](docs/api.md), [docs/openapi.json](docs/openapi.json) | API specification: examples, errors and roles |
 | [docs/reports.md](docs/reports.md) | Report definitions |
 | [docs/runbooks/backup-restore.md](docs/runbooks/backup-restore.md) | Backups, restores and the restore drill |

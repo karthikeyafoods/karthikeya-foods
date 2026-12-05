@@ -17,7 +17,7 @@ milestone, and what the owner still has to supply or decide. Items marked
 | API specification | [api.md](api.md), [openapi.json](openapi.json), and `/api/openapi.json` for signed-in staff | Done. A test keeps it in step with the code |
 | Report definitions | [reports.md](reports.md) | Done |
 | Import template | [sales-import-template.csv](sales-import-template.csv), also **Staff → Imports** | Done |
-| Deployment instructions | [deployment.md](deployment.md) | Done |
+| Deployment instructions | [environments.md](environments.md) (Railway, cron-job.org, domains), [deployment.md](deployment.md), `Dockerfile` | Done. The container is built and started on an empty database in CI |
 | Backup/restore runbook | [runbooks/backup-restore.md](runbooks/backup-restore.md), commands `db:backup`, `db:restore`, `db:drill` | Done. The drill runs in CI on PostgreSQL 17 |
 | Rollback runbook | [runbooks/rollback.md](runbooks/rollback.md) | Done |
 | Daily operations | [runbooks/daily-checks.md](runbooks/daily-checks.md), `/api/health` | Done |
@@ -58,7 +58,7 @@ From the sign-off. Each needs a responsible person and a due date.
 | SMS provider (optional) | Tracking codes by mobile number | `[OWNER]` | `[DATE]` | Not needed at launch; needs DLT registration (e.g. MSG91) |
 | Support contact (shown to customers) | Help page, emails | `[OWNER]` | `[DATE]` | Open |
 | Staff access (names, emails, roles) | Staff app | `[OWNER]` | `[DATE]` | Owner account first, then **Team** |
-| Hosting, database and domain accounts | Staging and production | `[OWNER]` | `[DATE]` | Open |
+| Hosting, database and domain accounts | Staging and production | `[OWNER]` | `[DATE]` | Open. Railway chosen as the default host (5 Dec 2026); setup steps in environments.md |
 
 ## Operating targets
 

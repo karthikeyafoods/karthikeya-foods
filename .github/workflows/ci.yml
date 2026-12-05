@@ -56,6 +56,19 @@ jobs:
           name: restore-drill
           path: drill-report.md
           if-no-files-found: ignore
+      - name: Container builds, migrates an empty database and reports healthy
+        run: |
+          PGPASSWORD=ci psql -h localhost -U postgres -c "create database karthikeya_container"
+          docker build -t karthikeya-foods .
+          docker run -d --name kf --network host             -e APP_ENV=staging             -e DATABASE_URL=postgres://postgres:ci@localhost:5432/karthikeya_container             -e AUTH_SECRET=ci-only-secret-0123456789abcdefghijklmnop             -e SITE_URL=https://staging.example.test             -e CRON_SECRET=ci-only-cron-secret-0123456789             -e APP_RELEASE=${GITHUB_SHA::12}             -e PORT=3100             karthikeya-foods
+          for i in $(seq 1 60); do curl -sf http://localhost:3100/api/health > /dev/null && break; sleep 2; done
+          curl -sf -H "Authorization: Bearer ci-only-cron-secret-0123456789" http://localhost:3100/api/health | tee health.json
+          grep -q '"state":"current"' health.json
+          grep -q "\"release\":\"${GITHUB_SHA::12}\"" health.json
+          curl -sf -o /dev/null http://localhost:3100/
+      - name: Container logs
+        if: failure()
+        run: docker logs kf || true
       - name: Migrations are in step with the schema
         run: npx drizzle-kit generate --name ci_drift_check && git diff --exit-code --stat drizzle
       - run: npm run build
