@@ -54,7 +54,8 @@ From the sign-off. Each needs a responsible person and a due date.
 | Tax setup (GST rate and HSN per pack) | Pricing and invoices | `[OWNER]` | `[DATE]` | Open |
 | Returns policy text | Help page, returns handling | `[OWNER]` | `[DATE]` | Draft copy awaiting approval |
 | Payment gateway (Razorpay account, test and live keys) | Online payment | `[OWNER]` | `[DATE]` | Test mode chosen; keys open |
-| Email/SMS provider | **Launch blocker**: customer sign-in and tracking codes, order emails | `[OWNER]` with developer | `[DATE]` | Open: messages are recorded but not yet sent |
+| Email: Resend account and verified domain | Customer sign-in and tracking codes, order emails | `[OWNER]` | `[DATE]` | **Code done.** Resend (free plan) is connected; it needs the account, domain verification and API keys (see deployment.md) |
+| SMS provider (optional) | Tracking codes by mobile number | `[OWNER]` | `[DATE]` | Not needed at launch; needs DLT registration (e.g. MSG91) |
 | Support contact (shown to customers) | Help page, emails | `[OWNER]` | `[DATE]` | Open |
 | Staff access (names, emails, roles) | Staff app | `[OWNER]` | `[DATE]` | Owner account first, then **Team** |
 | Hosting, database and domain accounts | Staging and production | `[OWNER]` | `[DATE]` | Open |
@@ -74,7 +75,7 @@ How each is met and watched: [reports.md](reports.md#operating-targets) and `/ap
 
 | Item | Detail | Decision |
 |---|---|---|
-| Email/SMS delivery | No provider chosen yet. The `Notifier` in `src/lib/store/jobs.ts` is where one plugs in | `[OWNER]`: choose a provider before launch |
+| Email/SMS delivery | Email: Resend, free plan, chosen 5 Dec 2026. SMS: none yet; a tracking code asked for by mobile number is recorded but not sent | `[OWNER]`: confirm Resend; decide on SMS later |
 | Object storage | Not used yet: brand files ship with the site. Needed when pack photos are uploaded from the staff app | `[OWNER]`: defer or add |
 | Background worker | A scheduler calling `/api/cron/tick` every minute does this work | Record as agreed |
 | Conversion rate | Needs site-visit data, which is not collected yet; the growth report says so | `[OWNER]`: choose analytics, or defer |

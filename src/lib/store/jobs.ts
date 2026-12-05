@@ -5,9 +5,10 @@
  * paid. A worker (`/api/cron/tick`) claims due rows; a failure backs off and
  * retries, up to `maxAttempts`.
  *
- * Messages go through a Notifier. Until an email/SMS provider is chosen, the
- * log notifier records each message in `notifications` and, in development,
- * prints it to the server console.
+ * Messages go through a Notifier. Email goes through Resend when
+ * RESEND_API_KEY and EMAIL_FROM are set. Without them, and for SMS (no SMS
+ * provider yet), the log notifier records each message in `notifications` and,
+ * in development, prints it to the server console.
  */
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { decryptSecret, encryptSecret } from "../auth/crypto";
@@ -15,6 +16,7 @@ import type { Db } from "../db";
 import { jobs, notifications, staffUsers } from "../db/schema";
 import { env } from "../env";
 import type { Exec } from "./common";
+import { resendNotifier } from "./email";
 
 export type Message = {
   channel: "email" | "sms";
@@ -27,7 +29,8 @@ export type Message = {
   code?: string;
 };
 
-export type Notifier = { name: string; send(message: Message): Promise<void> };
+/** `context.key` is stable across retries of the same job, for provider idempotency. */
+export type Notifier = { name: string; send(message: Message, context?: { key: string }): Promise<void> };
 
 const logNotifier: Notifier = {
   name: "log",
@@ -38,11 +41,27 @@ const logNotifier: Notifier = {
   },
 };
 
-let notifier: Notifier = logNotifier;
+/** Email through Resend if configured; SMS and unconfigured email are only recorded. */
+function notifierFromEnv(): Notifier {
+  const settings = env().email;
+  if (!settings) return logNotifier;
+  const email = resendNotifier(settings);
+  return {
+    name: "resend",
+    send: (message, context) => (message.channel === "email" ? email.send(message, context) : logNotifier.send(message, context)),
+  };
+}
 
-/** Tests and, later, a real email/SMS provider plug in here. */
+let override: Notifier | null = null;
+
+/** Which provider a message on this channel goes through. */
+function providerFor(active: Notifier, message: Message): string {
+  return active.name === "resend" && message.channel !== "email" ? "log" : active.name;
+}
+
+/** Tests plug in a fake here; null goes back to the configured provider. */
 export function setNotifier(next: Notifier | null): void {
-  notifier = next ?? logNotifier;
+  override = next;
 }
 
 export async function enqueue(
@@ -74,20 +93,23 @@ export async function alertOwners(tx: Exec, orderId: string | null, summary: str
   }
 }
 
-type Handler = (db: Db, payload: Record<string, unknown>) => Promise<void>;
+type Handler = (db: Db, payload: Record<string, unknown>, job: { id: number }) => Promise<void>;
 
 const handlers: Record<string, Handler> = {
-  async notify(db, payload) {
+  async notify(db, payload, job) {
     const message = payload as unknown as Message & { codeEnc?: string };
     const code = message.codeEnc ? decryptSecret(message.codeEnc, env().authSecret) : undefined;
-    await notifier.send({ ...message, code });
+    const notifier = override ?? notifierFromEnv();
+    const { codeEnc: _sealed, ...plain } = message;
+    void _sealed;
+    await notifier.send({ ...plain, code }, { key: `kf-job-${job.id}` });
     await db.insert(notifications).values({
       channel: message.channel,
       destination: message.destination,
       template: message.template,
       orderId: message.orderId,
       summary: message.summary,
-      provider: notifier.name,
+      provider: providerFor(notifier, message),
     });
   },
 };
@@ -116,7 +138,7 @@ export async function runDueJobs(db: Db, now = new Date(), limit = 25): Promise<
     try {
       const handler = handlers[job.kind];
       if (!handler) throw new Error(`No handler for job kind ${job.kind}.`);
-      await handler(db, job.payload as Record<string, unknown>);
+      await handler(db, job.payload as Record<string, unknown>, { id: job.id });
       await db.update(jobs).set({ status: "done", finishedAt: new Date(), lastError: null }).where(eq(jobs.id, job.id));
     } catch (error) {
       failed += 1;
