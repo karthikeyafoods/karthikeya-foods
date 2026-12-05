@@ -14,7 +14,8 @@ production.
 | Scheduler | Something that calls `POST https://<site>/api/cron/tick` every minute with `Authorization: Bearer <CRON_SECRET>`. This stands in for a background worker: it releases ended stock holds and sends queued customer messages |
 | Uptime check | Polls `GET https://<site>/api/health` every minute and alerts on a non-200 reply |
 | Payments | A Razorpay account: test keys for staging, live keys for production |
-| Email/SMS | **Launch blocker.** Messages go through a `Notifier` (`src/lib/store/jobs.ts`). Until a provider is chosen and plugged in there, messages are only recorded in the `notifications` table and not delivered. That includes customer sign-in and order-tracking codes. Owner decision, see [handover.md](handover.md) |
+| Email | [Resend](https://resend.com), free plan (about 3,000 emails a month, 100 a day). Verify the site's domain in Resend, using the DNS records it gives you (SPF, DKIM). Then set `RESEND_API_KEY` and `EMAIL_FROM`. Without them, emails (including customer sign-in and tracking codes) are recorded but not sent, and `/api/health` says so |
+| SMS | No provider yet. A tracking code asked for by mobile number is recorded but not sent; customers can track by email instead. Adding SMS needs DLT registration (see [handover.md](handover.md)) |
 | Backup tools | PostgreSQL 17 client tools (`pg_dump`, `pg_restore`, `psql`) wherever you run `npm run db:backup` |
 
 Product and brand images are files in `public/` and ship with each release, so
@@ -33,6 +34,9 @@ Set these in the host's settings for each environment. `.env.example` explains e
 | `CRON_SECRET` | 24+ random characters | different value |
 | `SITE_URL` | `https://staging.<domain>` | `https://<domain>` |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | `rzp_test_…` keys | `rzp_live_…` keys |
+| `RESEND_API_KEY` | a Resend key for staging | a different Resend key |
+| `EMAIL_FROM` | e.g. `Karthikeya Foods <orders@staging.<domain>>` | e.g. `Karthikeya Foods <orders@<domain>>` |
+| `EMAIL_REPLY_TO` | optional | optional: the support inbox |
 | `HOLD_MINUTES` | optional, default 15 | optional, default 15 |
 | `APP_RELEASE` | the commit id being deployed (many hosts set `VERCEL_GIT_COMMIT_SHA` instead) | same |
 
@@ -55,8 +59,9 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 5. Deploy the app.
 6. In Razorpay, turn on automatic capture and add a webhook to `https://<site>/api/hooks/payments` for `payment.captured`, `payment.failed`, `order.paid`, `refund.processed` and `refund.failed`, using `RAZORPAY_WEBHOOK_SECRET`.
 7. Set up the scheduler and the uptime check.
-8. Check: `curl https://<site>/api/health` shows `"status":"ok"` and the release you deployed. `curl -H "Authorization: Bearer <CRON_SECRET>" https://<site>/api/health` shows the detailed checks.
-9. Run a backup and a restore drill ([runbooks/backup-restore.md](runbooks/backup-restore.md)).
+8. Send yourself a sign-in code from `/account` and check it arrives (and not in spam).
+9. Check: `curl https://<site>/api/health` shows `"status":"ok"` and the release you deployed. `curl -H "Authorization: Bearer <CRON_SECRET>" https://<site>/api/health` shows the detailed checks.
+10. Run a backup and a restore drill ([runbooks/backup-restore.md](runbooks/backup-restore.md)).
 
 ## Every release
 

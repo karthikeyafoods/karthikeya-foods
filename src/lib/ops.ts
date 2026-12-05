@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import type { Db } from "./db";
+import { env } from "./env";
 import { istDate } from "./store/common";
 
 type Row = Record<string, unknown>;
@@ -88,6 +89,8 @@ export type Health = {
     migrations: { expected: number; applied: number; state: "current" | "behind" | "ahead" };
     jobs: { overdue: number; failed: number; oldestDueAt: string | null };
     reconciliation: { unsettledOlderThan3Days: number; unmatchedDeposits: number; openDiscrepancies: number };
+    /** "resend" when customer email is sent; "not_configured" when it is only recorded. */
+    email: "resend" | "not_configured";
   };
   problems: string[];
 };
@@ -133,11 +136,15 @@ export async function health(db: Db, now = new Date()): Promise<Health> {
       unmatchedDeposits: Number(recon.unmatched),
       openDiscrepancies: Number(recon.discrepancies),
     },
+    email: env().email ? "resend" : "not_configured",
   };
   const problems: string[] = [];
   if (migrationState === "behind") problems.push(`Database is ${expected - applied} migration(s) behind this release: run npm run db:migrate.`);
   if (migrationState === "ahead") problems.push("Database has migrations this release does not know (expected after a rollback; see the rollback runbook).");
   if (checks.jobs.overdue) problems.push(`${checks.jobs.overdue} job(s) overdue: is the scheduler calling /api/cron/tick every minute?`);
+  if (checks.email === "not_configured" && (env().appEnv === "staging" || env().appEnv === "production")) {
+    problems.push("Email is not set up (RESEND_API_KEY, EMAIL_FROM): customer codes and order emails are recorded but not sent.");
+  }
   if (checks.jobs.failed) problems.push(`${checks.jobs.failed} job(s) failed after every retry.`);
   if (checks.reconciliation.unsettledOlderThan3Days) problems.push(`${checks.reconciliation.unsettledOlderThan3Days} gateway capture(s) or refund(s) not in a payout after 3 days.`);
   if (checks.reconciliation.unmatchedDeposits) problems.push(`${checks.reconciliation.unmatchedDeposits} bank deposit(s) not matched to a payout.`);

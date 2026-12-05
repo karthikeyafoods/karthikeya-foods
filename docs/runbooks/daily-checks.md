@@ -45,6 +45,8 @@ The detailed view lists problems in plain words, for example "2 job(s) overdue: 
 **Staff → Reports**, this month to date: net sales, paid orders, contribution,
 and "costs complete". The Cash tab should show no unmatched deposits.
 
+**Email:** if customers say codes are not arriving, check the Resend dashboard (Logs) for bounces, and that the daily free limit (100) was not reached.
+
 ## Weekly
 
 - Take a backup (`npm run db:backup`) and copy it off the server, if the host's own backups are not enough for the owner.

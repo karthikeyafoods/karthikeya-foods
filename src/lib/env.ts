@@ -27,6 +27,8 @@ export type Env = {
   secureCookies: boolean;
   /** Public origin used in the sitemap and pack QR codes, e.g. https://karthikeyafoods.in */
   siteUrl: string;
+  /** Resend email. Null means messages are recorded but not sent. */
+  email: { resendApiKey: string; from: string; replyTo: string | null } | null;
 };
 
 const DEV_AUTH_SECRET = "development-only-secret-do-not-use-anywhere-else";
@@ -86,6 +88,16 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
   }
   if (deployed && !siteUrl.startsWith("https://")) throw new EnvError("SITE_URL must use https outside development.");
 
+  const resendApiKey = source.RESEND_API_KEY || "";
+  const from = (source.EMAIL_FROM || "").trim();
+  const replyTo = (source.EMAIL_REPLY_TO || "").trim() || null;
+  if (Boolean(resendApiKey) !== Boolean(from)) throw new EnvError("Set both RESEND_API_KEY and EMAIL_FROM, or neither.");
+  if (resendApiKey && !resendApiKey.startsWith("re_")) throw new EnvError("RESEND_API_KEY should start with re_.");
+  const address = /^(?:[^<>]+<)?\s*([^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)\s*>?$/;
+  if (from && !address.test(from)) throw new EnvError('EMAIL_FROM must be an address, e.g. "Karthikeya Foods <orders@example.com>".');
+  if (replyTo && !address.test(replyTo)) throw new EnvError("EMAIL_REPLY_TO must be an email address.");
+  const email = resendApiKey ? { resendApiKey, from, replyTo } : null;
+
   return {
     appEnv,
     databaseUrl,
@@ -95,6 +107,7 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     cronSecret,
     secureCookies: deployed,
     siteUrl,
+    email,
   };
 }
 
