@@ -41,7 +41,7 @@ describe("environment separation", () => {
   });
 
   it("uses secure cookies when deployed", () => {
-    const env = parseEnv({ APP_ENV: "staging", DATABASE_URL: "postgres://db/stage", AUTH_SECRET: strongSecret });
+    const env = parseEnv({ APP_ENV: "staging", DATABASE_URL: "postgres://db/stage", AUTH_SECRET: strongSecret, SITE_URL: "https://staging.example.test" });
     expect(env.secureCookies).toBe(true);
   });
 });

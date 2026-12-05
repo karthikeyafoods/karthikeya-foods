@@ -20,6 +20,8 @@ export type Env = {
   paymentWebhookSecret: string | null;
   /** Secure cookies everywhere except plain-http local development. */
   secureCookies: boolean;
+  /** Public origin used in the sitemap and pack QR codes, e.g. https://karthikeyafoods.in */
+  siteUrl: string;
 };
 
 const DEV_AUTH_SECRET = "development-only-secret-do-not-use-anywhere-else";
@@ -55,12 +57,19 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     throw new EnvError("PAYMENT_WEBHOOK_SECRET looks like a test key. Production needs the live key.");
   }
 
+  const siteUrl = (source.SITE_URL ?? (deployed ? "" : "http://localhost:3000")).replace(/\/+$/, "");
+  if (!/^https?:\/\/[^/]+$/.test(siteUrl)) {
+    throw new EnvError(`SITE_URL must be the site origin, e.g. https://example.com${deployed ? `, and is required when APP_ENV=${appEnv}` : ""}.`);
+  }
+  if (deployed && !siteUrl.startsWith("https://")) throw new EnvError("SITE_URL must use https outside development.");
+
   return {
     appEnv,
     databaseUrl,
     authSecret,
     paymentWebhookSecret,
     secureCookies: deployed,
+    siteUrl,
   };
 }
 

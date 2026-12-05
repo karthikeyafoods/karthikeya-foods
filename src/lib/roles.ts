@@ -9,8 +9,13 @@ export type StaffRole = (typeof STAFF_ROLES)[number];
  * Marketing drafts copy and sees aggregate results.
  */
 export const PERMISSIONS = {
+  "catalogue.view": ["owner", "finance", "fulfilment", "marketing"],
   "catalogue.view_private_prices": ["owner", "finance"],
   "catalogue.export_prices": ["owner", "finance"],
+  "catalogue.edit_content": ["owner", "marketing"],
+  "catalogue.edit_prices": ["owner", "finance"],
+  "catalogue.import": ["owner", "finance"],
+  "catalogue.publish": ["owner"],
   "orders.view": ["owner", "finance", "fulfilment"],
   "orders.import": ["owner", "finance", "fulfilment"],
   "refunds.approve": ["owner"],

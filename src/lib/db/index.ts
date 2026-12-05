@@ -6,6 +6,7 @@ import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
 import { drizzle as drizzlePg, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { migrate as migratePg } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
+import { sql } from "drizzle-orm";
 import { env } from "../env";
 import * as schema from "./schema";
 
@@ -51,14 +52,22 @@ type GlobalWithDb = typeof globalThis & { [GLOBAL_KEY]?: Promise<Handle> };
 
 /**
  * The shared connection for the running app. The embedded development
- * database migrates itself on first use; a server database is migrated by
- * `npm run db:migrate` as a deployment step.
+ * database migrates itself and loads the draft catalogue on first use; a
+ * server database is migrated (`npm run db:migrate`) and seeded
+ * (`npm run db:seed`) as deployment steps.
  */
 export async function getDb(): Promise<Db> {
   const g = globalThis as GlobalWithDb;
   g[GLOBAL_KEY] ??= (async () => {
     const handle = openDatabase(env().databaseUrl);
-    if (env().databaseUrl.startsWith("pglite:")) await handle.migrate();
+    if (env().databaseUrl.startsWith("pglite:")) {
+      await handle.migrate();
+      const [{ count }] = await handle.db.select({ count: sql<number>`count(*)::int` }).from(schema.products);
+      if (count === 0) {
+        const { seedCatalogue } = await import("../catalogue-seed");
+        await seedCatalogue(handle.db);
+      }
+    }
     return handle;
   })();
   return (await g[GLOBAL_KEY]).db;

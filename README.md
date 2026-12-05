@@ -8,16 +8,17 @@ Release 1.0 developer sign-off (5 December 2026).
 | Phase | Scope | State |
 |---|---|---|
 | 0 Foundations | Database schema and migrations, environment separation, staff sign-in with MFA, server-side roles, audit log, tests, CI | Done |
-| 1 Catalogue and publishing | Revisions, owner publish and rollback, seed catalogue | Next |
-| 2 Brand site | Public pages and design system | — |
+| 1 Catalogue and publishing | Revisions, owner publish and rollback, seed catalogue, public catalogue API, sitemap | Done |
+| 2 Brand site | Public pages and design system | Next |
 | 3 Store | Database-backed checkout, payments, tracking, accounts | — |
 | 4 Staff app | Inventory, fulfilment, orders, refunds, imports, marketing screens | — |
 | 5 Finance and reporting | Ledger-based reports, CSV, reconciliation | — |
 | 6 Handover | API specification, runbooks, restore demo | — |
 
 The checkout, order, refund and import logic in `src/lib/commerce.ts` still
-keeps its data in memory. Phase 3 moves it onto the database tables that
-already exist in `src/lib/db/schema.ts`.
+keeps its data in memory and prices from the first-batch list in
+`src/lib/catalogue.ts`. Phase 3 moves it onto the database catalogue and
+tables in `src/lib/db/schema.ts`.
 
 ## Running it locally
 
@@ -45,7 +46,32 @@ The staff sign-in screens arrive in Phase 4.
 | `npm run lint` | ESLint |
 | `npm run db:generate` | Create a migration after changing `src/lib/db/schema.ts` |
 | `npm run db:migrate` | Apply migrations to `DATABASE_URL` (a deployment step) |
+| `npm run db:seed` | Load the first-batch draft catalogue (safe to re-run; development does this automatically) |
 | `npm run staff:create` | Create a staff account |
+
+## Catalogue
+
+Product text and pack prices each have numbered revisions. A change is saved
+as a draft; customers see it only after the owner publishes it, and the owner
+can roll back to the previous publication (a reason is required). Edits send
+the revision they started from and are refused if someone saved a newer one.
+A product can only be published once it has ingredients, storage
+instructions, a net weight, and a published MRP and selling price. Rollbacks
+never touch stock or existing orders.
+
+| Endpoint | Who |
+|---|---|
+| `GET /api/catalogue?category=&q=&sort=` | Public. Published products only; empty categories are left out |
+| `GET /api/catalogue/{slug}` | Public. The stable product URL that pack QR codes use |
+| `GET /sitemap.xml` | Public. Home, non-empty categories, published products |
+| `GET /api/admin/catalogue` | Any staff; trade rates only for owner and finance |
+| `POST /api/admin/catalogue/import` | Owner, finance. `{ dryRun, rows }`; any bad row stops the commit |
+| `GET /api/admin/catalogue/products/{slug}/preview` | Any staff. Draft beside live, plus what blocks publishing |
+| `POST /api/admin/catalogue/products/{slug}/revisions` | Owner, marketing. `{ baseRevision, content }` |
+| `POST /api/admin/catalogue/packs/{sku}/prices` | Owner, finance. `{ baseRevision, mrpPaise?, sellingPricePaise?, tradeRatePaise?, note? }` |
+| `POST …/products/{slug}/publish`, `…/packs/{sku}/prices/publish` | Owner. `{ revision }` |
+| `POST …/products/{slug}/rollback`, `…/packs/{sku}/prices/rollback` | Owner. `{ reason }` |
+| `GET /api/admin/exports/prices` | Owner, finance. CSV of live and draft prices; audited |
 
 ## Environments
 

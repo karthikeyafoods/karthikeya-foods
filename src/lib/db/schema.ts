@@ -173,6 +173,32 @@ export const priceRevisions = pgTable(
   ],
 );
 
+export const publicationTarget = pgEnum("publication_target", ["product", "price"]);
+
+/**
+ * Publication history for product text and prices. The newest row that has
+ * not been rolled back is the one in force; rolling back marks it and the
+ * next older row takes over (or nothing, which means unpublished / price pending).
+ */
+export const publications = pgTable(
+  "publications",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    target: publicationTarget("target").notNull(),
+    /** products.id or variants.id */
+    entityId: uuid("entity_id").notNull(),
+    revision: integer("revision").notNull(),
+    publishedBy: uuid("published_by")
+      .notNull()
+      .references(() => staffUsers.id),
+    publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
+    rolledBackAt: ts("rolled_back_at"),
+    rolledBackBy: uuid("rolled_back_by").references(() => staffUsers.id),
+    rollbackReason: text("rollback_reason"),
+  },
+  (t) => [index("publications_entity_idx").on(t.target, t.entityId, t.id)],
+);
+
 /** PRIVATE: product cost per unit, versioned so order lines can cite the version used. */
 export const costVersions = pgTable(
   "cost_versions",
