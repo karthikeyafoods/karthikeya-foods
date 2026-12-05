@@ -45,3 +45,6 @@ next-env.d.ts
 
 # allow the committed example env file
 !.env.example
+
+# database backups
+/backups/

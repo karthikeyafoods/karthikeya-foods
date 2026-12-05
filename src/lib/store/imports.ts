@@ -45,11 +45,12 @@ export const IMPORT_COLUMNS = [
   "paymentStatus",
 ] as const;
 
+/** Header plus two example rows. The rows are TEST DATA: replace them before importing. */
 export const IMPORT_TEMPLATE =
   IMPORT_COLUMNS.join(",") +
   "\n" +
-  "retail,SHOP-0001,1,2026-12-05,KF-PALLI-100,2,13900,0,0,Counter sale,,,,counter,paid\n" +
-  "wholesale,WS-0001,1,2026-12-05,KF-PALLI-100,10,11000,0,0,Example Stores,9876543210,,500001,dispatch,invoiced\n";
+  "retail,TEST-SHOP-0001,1,2026-12-05,KF-PALLI-100,2,13900,0,0,TEST counter sale,,,,counter,paid\n" +
+  "wholesale,TEST-WS-0001,1,2026-12-05,KF-PALLI-100,10,11000,0,0,TEST Example Stores,9876543210,,500001,dispatch,invoiced\n";
 
 /** Small RFC 4180 CSV reader: quoted fields, doubled quotes, CRLF. */
 export function parseCsv(text: string): string[][] {
