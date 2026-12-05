@@ -80,7 +80,7 @@ export function totalRows(print: Fingerprint): number {
 
 /** Release identifier shown by /api/health, so a rollback can be confirmed. */
 export function release(): string {
-  return process.env.APP_RELEASE || process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) || "unversioned";
+  return process.env.APP_RELEASE || (process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.VERCEL_GIT_COMMIT_SHA)?.slice(0, 12) || "unversioned";
 }
 
 export type Health = {

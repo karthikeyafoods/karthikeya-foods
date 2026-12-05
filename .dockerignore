@@ -1,0 +1,12 @@
+.git
+.github
+node_modules
+.next
+.data
+backups
+coverage
+*.log
+.env
+.env.*
+!.env.example
+tsconfig.tsbuildinfo

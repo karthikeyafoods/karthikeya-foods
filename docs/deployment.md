@@ -1,5 +1,9 @@
 # Deployment
 
+Step-by-step setup on Railway, with the scheduler and domains, is in
+[environments.md](environments.md). This page covers what any host needs, and
+the release checklist.
+
 There are two hosted environments, **staging** and **production**. Each has its
 own database, secrets and payment keys; nothing is shared between them. Deploy
 to staging first, run the checks below, and only then deploy the same commit to
@@ -9,9 +13,9 @@ production.
 
 | Piece | Requirement |
 |---|---|
-| App host | Runs Node 24 or newer, `npm ci`, `npm run build`, `npm start`. Any Next.js host works (a managed platform or a VM with a process manager) |
+| App host | Chosen: Railway, building the repository's `Dockerfile`. Any host that runs Docker images works the same way. The container migrates the database on start, then serves on `PORT` |
 | Database | PostgreSQL 17, one per environment, with daily automatic backups and point-in-time recovery switched on |
-| Scheduler | Something that calls `POST https://<site>/api/cron/tick` every minute with `Authorization: Bearer <CRON_SECRET>`. This stands in for a background worker: it releases ended stock holds and sends queued customer messages |
+| Scheduler | Chosen: cron-job.org (free). Something that calls `POST https://<site>/api/cron/tick` every minute with `Authorization: Bearer <CRON_SECRET>`. This stands in for a background worker: it releases ended stock holds and sends queued customer messages |
 | Uptime check | Polls `GET https://<site>/api/health` every minute and alerts on a non-200 reply |
 | Payments | A Razorpay account: test keys for staging, live keys for production |
 | Email | [Resend](https://resend.com), free plan (about 3,000 emails a month, 100 a day). Verify the site's domain in Resend, using the DNS records it gives you (SPF, DKIM). Then set `RESEND_API_KEY` and `EMAIL_FROM`. Without them, emails (including customer sign-in and tracking codes) are recorded but not sent, and `/api/health` says so |
@@ -53,7 +57,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ## First deployment
 
 1. Create the database and set the settings above.
-2. Apply the migrations: `npm run db:migrate`, with that environment's settings.
+2. Migrations: the container applies them when it starts. Without the container, run `npm run db:migrate` with that environment's settings.
 3. Load the draft catalogue: `npm run db:seed`. It is safe to run again, and nothing is published by it.
 4. Create the owner: `npm run staff:create -- --email <owner email> --name "<name>" --role owner`. It prints a temporary password once. The owner signs in at `/staff/sign-in`, sets up an authenticator app and chooses a new password. The owner adds everyone else under **Team**.
 5. Deploy the app.
@@ -65,15 +69,14 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 
 ## Every release
 
-1. CI passes on the commit: lint, typecheck, tests, migrations on real PostgreSQL, a restore drill, the migration drift check and the build.
+1. CI passes on the commit: lint, typecheck, tests, migrations on real PostgreSQL, a restore drill, the container started on an empty database, the migration drift check and the build.
 2. Take a backup of the environment: `npm run db:backup`.
 3. Note the release that is live now (`/api/health`), so you can roll back to it.
-4. Apply migrations: `npm run db:migrate`. Migrations only add things (a test enforces this), so the release that is still live keeps working.
-5. Deploy the new release.
-6. Check `/api/health` shows the new release and `"status":"ok"`. Then place a test order on staging, or look at the latest orders on production.
-7. If anything is wrong, follow [runbooks/rollback.md](runbooks/rollback.md).
+4. Deploy the new release (on Railway: merge to `master` for staging, then promote to `production`, see [environments.md](environments.md#releasing)). The container applies migrations before serving. Migrations only add things (a test enforces this), so the release that is still live keeps working.
+5. Check `/api/health` shows the new release and `"status":"ok"`. Then place a test order on staging, or look at the latest orders on production.
+6. If anything is wrong, follow [runbooks/rollback.md](runbooks/rollback.md).
 
-Do steps 2 to 6 on staging first, then on production with the same commit.
+Do steps 2 to 5 on staging first, then on production with the same commit.
 
 ## Useful commands
 
