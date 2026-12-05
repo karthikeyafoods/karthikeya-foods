@@ -11,12 +11,10 @@ Release 1.0 developer sign-off (5 December 2026).
 | 1 Catalogue and publishing | Revisions, owner publish and rollback, seed catalogue, public catalogue API, sitemap | Done |
 | 2 Brand site | Brand tokens, logo, home, shop, product, story, serving ideas, help and policy pages | Done (copy awaiting owner approval) |
 | 3 Store | Basket, server-priced checkout, Razorpay payments and refunds, stock holds, tracking, accounts | Done (Razorpay test keys and owner data needed) |
-| 4 Staff app | Inventory, fulfilment, orders, refunds, imports, marketing screens | Next |
-| 5 Finance and reporting | Ledger-based reports, CSV, reconciliation | — |
+| 4 Staff app | Inventory, fulfilment, orders, refunds, imports, offers, team screens | Done |
+| 5 Finance and reporting | Ledger-based reports, CSV, reconciliation | Next |
 | 6 Handover | API specification, runbooks, restore demo | — |
 
-Channel order import (`src/lib/commerce.ts`) still keeps its rows in memory;
-Phase 4 moves it onto the orders table with the staff screens.
 
 ## Running it locally
 
@@ -161,8 +159,34 @@ both the password and the authenticator code. Roles come from the database:
 |---|---|
 | owner | Everything, including refunds, price exports and staff access |
 | finance | Private prices, exports, full reports, orders, imports |
-| fulfilment | Orders, imports, lots (packing screens come in Phase 4) |
-| marketing | Offer codes and aggregate report figures |
+| fulfilment | Orders, imports, lots, packing, dispatch and returns |
+| marketing | Product text drafts, offer drafts (owner approves) and aggregate report figures |
 
 Sign-ins, failed attempts, lockouts, exports, imports and refunds are written to
 the `audit_events` table. Five wrong passwords lock an account for 15 minutes.
+
+New members are added on the Team screen with a temporary password shown once.
+At first sign-in they set up an authenticator and must choose their own
+password before anything else works. "Reset access" issues a new temporary
+password, clears the authenticator and signs them out everywhere. The last
+active owner cannot be disabled or demoted, and nobody can change their own role.
+
+## Staff app
+
+Open `/staff` (not indexed by search engines). Screens show only what the
+person's role allows; every action is checked again on the server.
+
+| Screen | What it does |
+|---|---|
+| Today | Order queues (to pack, payment review, awaiting payment, dispatched) and lots needing attention |
+| Orders | Search by order number, channel order id, customer, phone, email, PIN, channel or SKU. The order page shows a timeline of holds, payments, ledger entries, shipments, refunds, returns, messages and staff actions |
+| Packing and dispatch | Picks from released, in-date lots, earliest best-before first; a lot put on hold after checkout is replaced by another eligible lot. Dispatch needs a carrier or tracking number, records the actual lots, packer and time, and emails the customer |
+| Returns | Each returned pack is either restocked (only into a released, in-date lot) or discarded, with a note |
+| Payment review | Payments that arrive after the hold lapsed wait for the owner: keep the order if stock allows, or refund it |
+| Refunds | Owner only, website orders paid online; amounts cannot exceed what is left on the order |
+| Inventory | Receive lots (they start unreleased), release, hold with a reason, write off or correct counts with a reason. Packs held for orders cannot be written off. Each lot has a full ledger |
+| Imports | Phone, WhatsApp, retail and wholesale sales from CSV (template at `/api/admin/imports/template`). Check first (nothing saved), then import. Each order commits on its own; rows get a reason when refused; an order already imported (same channel and channel order id) is refused as a duplicate. `fulfilmentSource`: `dispatch` (packed later), `counter` (handed over now, stock leaves at once) or `none` |
+| Catalogue | Edit product text and pack prices as drafts, see what blocks publishing, owner publishes or rolls back; GST rate and HSN per pack |
+| Offers | Dated website codes with eligible SKUs, minimum basket, use limit and discount budget. Marketing drafts are inactive until the owner approves |
+| Delivery PINs | Serviceable PINs with fee and delivery days; owner edits |
+| Team | Owner adds members, changes roles, disables, resets access |

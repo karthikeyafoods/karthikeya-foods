@@ -39,7 +39,7 @@ export function couponDiscounts(
   lines: Array<{ sku: string; grossPaise: number }>,
   now: Date,
 ): { ok: true; discounts: number[] } | { ok: false; reason: string } {
-  if (!coupon.active || now < coupon.startsAt) return { ok: false, reason: "This code is not active." };
+  if (!coupon.active || !coupon.approvedAt || coupon.channel !== "website" || now < coupon.startsAt) return { ok: false, reason: "This code is not active." };
   if (now >= coupon.endsAt) return { ok: false, reason: "This code has ended." };
   if (coupon.maxUses != null && coupon.usedCount >= coupon.maxUses) return { ok: false, reason: "This code has been fully used." };
   const eligible = lines.map((line) => coupon.skus.length === 0 || coupon.skus.includes(line.sku));

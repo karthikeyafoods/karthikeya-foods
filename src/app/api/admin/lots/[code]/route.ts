@@ -1,7 +1,16 @@
 import { requireStaff } from "@/lib/auth/request";
 import { catalogueResponse } from "@/lib/catalogue-http";
 import { errorJson, readJson } from "@/lib/http";
-import { setLotState } from "@/lib/store/inventory";
+import { lotDetail, setLotState } from "@/lib/store/inventory";
+
+/** One lot with its movement ledger and the orders holding it. */
+export async function GET(request: Request, route: { params: Promise<{ code: string }> }) {
+  const auth = await requireStaff(request, "inventory.manage");
+  if (!auth.ok) return auth.response;
+  const detail = await lotDetail(auth.db, (await route.params).code);
+  if (!detail) return errorJson(404, "not_found", "No lot with that code.");
+  return Response.json(detail, { headers: { "cache-control": "no-store" } });
+}
 
 /** Release a lot for sale or hold it. Body: { state: "released" | "held", reason? } */
 export async function POST(request: Request, route: { params: Promise<{ code: string }> }) {

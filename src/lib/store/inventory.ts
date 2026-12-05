@@ -8,7 +8,7 @@
 import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { audit } from "../audit";
 import type { Actor } from "../catalogue-store";
-import { lots, reservations, stockMovements, variants } from "../db/schema";
+import { lots, orders, reservations, staffUsers, stockMovements, variants } from "../db/schema";
 import { fail, isUniqueViolation, istDate, type Exec, type Failure } from "./common";
 
 const onHandSql = sql<number>`coalesce((select sum(m.quantity) from stock_movements m where m.lot_id = "lots"."id"), 0)::int`;
@@ -170,4 +170,89 @@ export async function listLots(db: Exec) {
     .from(lots)
     .innerJoin(variants, eq(variants.id, lots.variantId))
     .orderBy(asc(variants.sku), asc(lots.bestBefore));
+}
+
+/** Units on hand in a lot that no order is holding. */
+async function lotForChange(db: Exec, lotCode: string) {
+  const [lot] = await db
+    .select({ id: lots.id, lotCode: lots.lotCode, state: lots.state, onHand: onHandSql, reserved: reservedSql })
+    .from(lots)
+    .where(eq(lots.lotCode, lotCode.trim().toUpperCase()))
+    .for("update");
+  return lot ?? null;
+}
+
+/**
+ * Write off damaged or unsellable packs, or correct a count. A reason is
+ * always required. Units held for orders cannot be removed.
+ */
+export async function changeLotStock(
+  db: Exec,
+  actor: Actor,
+  lotCode: string,
+  input: { kind?: unknown; quantity?: unknown; reason?: unknown },
+): Promise<{ ok: true; onHand: number } | Failure> {
+  const kind = input.kind;
+  const quantity = input.quantity;
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  if (kind !== "write_off" && kind !== "adjust") return fail(400, "invalid_fields", "Choose write-off or adjust.");
+  if (!Number.isInteger(quantity) || quantity === 0) return fail(400, "invalid_fields", "Enter a whole number of packs (not zero).");
+  if (kind === "write_off" && (quantity as number) < 0) return fail(400, "invalid_fields", "Write off a positive number of packs.");
+  if (!reason) return fail(400, "reason_required", "Say why the stock changed.");
+  const delta = kind === "write_off" ? -(quantity as number) : (quantity as number);
+  return db.transaction(async (tx) => {
+    const lot = await lotForChange(tx, lotCode);
+    if (!lot) return fail(404, "not_found", "No lot with that code.");
+    const free = lot.onHand - lot.reserved;
+    if (delta < 0 && -delta > free) {
+      return fail(409, "held_for_orders", `Only ${free} of ${lot.onHand} packs are free; the rest are held for orders.`);
+    }
+    await tx.insert(stockMovements).values({ lotId: lot.id, kind, quantity: delta, reason, actorStaffId: actor.id });
+    const onHand = lot.onHand + delta;
+    if (kind === "write_off" && onHand === 0) await tx.update(lots).set({ state: "written_off" }).where(eq(lots.id, lot.id));
+    await audit(tx, { actor, action: `lot.${kind}`, entityType: "lot", entityId: lot.lotCode, reason, before: { onHand: lot.onHand }, after: { onHand } });
+    return { ok: true as const, onHand };
+  });
+}
+
+/** One lot with its movement ledger and the orders holding it. */
+export async function lotDetail(db: Exec, lotCode: string) {
+  const [lot] = await db
+    .select({
+      id: lots.id,
+      lotCode: lots.lotCode,
+      sku: variants.sku,
+      state: lots.state,
+      holdReason: lots.holdReason,
+      packedOn: lots.packedOn,
+      bestBefore: lots.bestBefore,
+      onHand: onHandSql,
+      reserved: reservedSql,
+    })
+    .from(lots)
+    .innerJoin(variants, eq(variants.id, lots.variantId))
+    .where(eq(lots.lotCode, lotCode.trim().toUpperCase()))
+    .limit(1);
+  if (!lot) return null;
+  const movements = await db
+    .select({
+      id: stockMovements.id,
+      kind: stockMovements.kind,
+      quantity: stockMovements.quantity,
+      reason: stockMovements.reason,
+      at: stockMovements.at,
+      orderReference: orders.reference,
+      by: staffUsers.name,
+    })
+    .from(stockMovements)
+    .leftJoin(orders, eq(orders.id, stockMovements.orderId))
+    .leftJoin(staffUsers, eq(staffUsers.id, stockMovements.actorStaffId))
+    .where(eq(stockMovements.lotId, lot.id))
+    .orderBy(asc(stockMovements.at), asc(stockMovements.id));
+  const holds = await db
+    .select({ quantity: reservations.quantity, expiresAt: reservations.expiresAt, orderReference: orders.reference })
+    .from(reservations)
+    .innerJoin(orders, eq(orders.id, reservations.orderId))
+    .where(and(eq(reservations.lotId, lot.id), eq(reservations.status, "live")));
+  return { lot, movements, holds };
 }

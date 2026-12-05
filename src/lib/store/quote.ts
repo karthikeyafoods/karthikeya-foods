@@ -5,8 +5,8 @@
  * the result, so an order placed against an out-of-date quote is refused
  * with the new one.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
-import { coupons, priceRevisions, productRevisions, products, variants } from "../db/schema";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { coupons, orders, priceRevisions, productRevisions, products, variants } from "../db/schema";
 import { fail, hashOf, type Exec, type Failure } from "./common";
 import { checkPin, packShipsTo } from "./delivery";
 import { availableUnits } from "./inventory";
@@ -99,6 +99,15 @@ export async function sellablePacks(db: Exec, skus: string[]) {
     .where(inArray(variants.sku, skus));
 }
 
+/** Discount already promised on live orders for an offer, for its budget. */
+async function discountGiven(db: Exec, code: string): Promise<number> {
+  const [{ given }] = await db
+    .select({ given: sql<number>`coalesce(sum(${orders.discountPaise}), 0)::int` })
+    .from(orders)
+    .where(and(eq(orders.couponCode, code), inArray(orders.paymentStatus, ["unpaid", "pending", "paid", "late_capture_review"]), ne(orders.fulfilmentStatus, "cancelled")));
+  return given;
+}
+
 export async function buildQuote(
   db: Exec,
   input: { lines: unknown; pin: unknown; couponCode?: unknown },
@@ -176,10 +185,13 @@ export async function buildQuote(
     if (!row) couponMessage = "We do not recognise that code.";
     else {
       const result = couponDiscounts(row, priced, now);
-      if (result.ok) {
+      if (!result.ok) couponMessage = result.reason;
+      else if (row.budgetPaise != null && (await discountGiven(db, row.code)) + result.discounts.reduce((sum, value) => sum + value, 0) > row.budgetPaise) {
+        couponMessage = "This offer has ended.";
+      } else {
         coupon = row;
         result.discounts.forEach((discount, index) => (priced[index].discountPaise = discount));
-      } else couponMessage = result.reason;
+      }
     }
   }
   for (const line of priced) {
