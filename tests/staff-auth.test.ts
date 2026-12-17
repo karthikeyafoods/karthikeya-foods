@@ -12,7 +12,8 @@ import {
   verifyMfa,
 } from "@/lib/auth/staff";
 import { auditEvents } from "@/lib/db/schema";
-import { rolesFor } from "@/lib/roles";
+import { parseEnv } from "@/lib/env";
+import { STAFF_ROLES, rolesFor } from "@/lib/roles";
 import { freshDb } from "./helpers";
 
 const SECRET = "test-auth-secret-that-is-long-enough-for-aes";
@@ -144,5 +145,39 @@ describe("cross-site protection", () => {
     expect(isSameOrigin(post("http://shop.test"))).toBe(true);
     expect(isSameOrigin(post(null))).toBe(true);
     expect(isSameOrigin(post("https://evil.test"))).toBe(false);
+  });
+});
+
+describe("development without an authenticator", () => {
+  it("signs in with the password alone when asked, and is refused outside development", async () => {
+    await createStaff(handle.db, { email: "nomfa@example.test", name: "No MFA", role: "owner", password: PASSWORD }, null);
+    const now = new Date("2026-12-05T10:00:00Z");
+    const result = await signIn(handle.db, { email: "nomfa@example.test", password: PASSWORD }, now, { skipMfa: true });
+    expect(result).toMatchObject({ ok: true, next: "signed_in" });
+    if (!result.ok) return;
+    expect(await authorise(handle.db, result.token, STAFF_ROLES, now)).toMatchObject({ ok: true });
+
+    const base = { DATABASE_URL: "postgres://db/x", AUTH_SECRET: "x".repeat(48), SITE_URL: "https://staging.example.test", CRON_SECRET: "c".repeat(32) };
+    expect(parseEnv({ APP_ENV: "development", STAFF_MFA: "off" }).skipStaffMfa).toBe(true);
+    expect(parseEnv({ APP_ENV: "development" }).skipStaffMfa).toBe(false);
+    expect(() => parseEnv({ ...base, APP_ENV: "staging", STAFF_MFA: "off" })).toThrow(/development only/);
+    expect(() => parseEnv({ ...base, APP_ENV: "production", STAFF_MFA: "off" })).toThrow(/development only/);
+  });
+});
+
+describe("authenticator set-up", () => {
+  it("shows the same key when the set-up step is reopened, so an app already added keeps working", async () => {
+    const now = new Date("2026-12-05T06:00:00Z");
+    await createStaff(handle.db, { email: "reopen@example.test", name: "Reopen", role: "marketing", password: PASSWORD }, null);
+    const first = await signIn(handle.db, { email: "reopen@example.test", password: PASSWORD }, now);
+    if (!first.ok) throw new Error(first.message);
+    const opened = await startMfaEnrolment(handle.db, first.token, SECRET, now);
+    // The page is reloaded, or the person signs in again before finishing.
+    const again = await signIn(handle.db, { email: "reopen@example.test", password: PASSWORD }, now);
+    if (!opened.ok || !again.ok) throw new Error("set-up failed");
+    const reopened = await startMfaEnrolment(handle.db, again.token, SECRET, now);
+    expect(reopened.ok && reopened.secret).toBe(opened.secret);
+    const code = hotp(base32Decode(opened.secret), totpStep(now.getTime()));
+    expect((await verifyMfa(handle.db, again.token, code, SECRET, now)).ok).toBe(true);
   });
 });

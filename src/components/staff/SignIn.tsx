@@ -26,8 +26,10 @@ export function SignIn() {
   const [enrolment, setEnrolment] = useState<{ secret: string; otpauthUri: string } | null>(null);
 
   async function submitPassword(form: FormData) {
-    const { status, data } = await api<{ next: Step }>("/api/staff/session", { body: { email: form.get("email"), password: form.get("password") } });
+    const { status, data } = await api<{ next: Step | "signed_in" }>("/api/staff/session", { body: { email: form.get("email"), password: form.get("password") } });
     if (status !== 200) return setError(data.error?.message ?? "Could not sign in.");
+    // Local development with STAFF_MFA=off: no authenticator step.
+    if (data.next === "signed_in") return router.replace(await destination());
     if (data.next === "enrol_mfa") {
       const enrol = await api<{ secret: string; otpauthUri: string }>("/api/staff/mfa/enrol", { body: {} });
       if (enrol.status !== 200) return setError(enrol.data.error?.message ?? "Could not start authenticator set-up.");

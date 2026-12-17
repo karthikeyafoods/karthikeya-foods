@@ -58,7 +58,8 @@ export async function signIn(
   db: Db,
   input: { email: string; password: string; userAgent?: string | null },
   now = new Date(),
-): Promise<{ ok: true; token: string; next: "enrol_mfa" | "verify_mfa" } | Failure> {
+  options: { skipMfa?: boolean } = {},
+): Promise<{ ok: true; token: string; next: "enrol_mfa" | "verify_mfa" | "signed_in" } | Failure> {
   const email = normaliseEmail(input.email);
   const [user] = await db.select().from(staffUsers).where(eq(staffUsers.email, email)).limit(1);
 
@@ -102,13 +103,14 @@ export async function signIn(
     await tx.insert(staffSessions).values({
       tokenHash: sha256(token),
       staffId: user.id,
-      mfaVerified: false,
-      expiresAt: new Date(now.getTime() + PENDING_MFA_MINUTES * 60_000),
+      // Development with STAFF_MFA=off: the password alone signs in.
+      mfaVerified: Boolean(options.skipMfa),
+      expiresAt: new Date(now.getTime() + (options.skipMfa ? SESSION_HOURS * 3_600_000 : PENDING_MFA_MINUTES * 60_000)),
       userAgent: input.userAgent?.slice(0, 300) ?? null,
     });
-    await audit(tx, { actor: user, action: "staff.password_accepted", entityType: "staff_user", entityId: user.id });
+    await audit(tx, { actor: user, action: options.skipMfa ? "staff.signed_in_without_mfa" : "staff.password_accepted", entityType: "staff_user", entityId: user.id });
   });
-  return { ok: true, token, next: user.totpEnabledAt ? "verify_mfa" : "enrol_mfa" };
+  return { ok: true, token, next: options.skipMfa ? "signed_in" : user.totpEnabledAt ? "verify_mfa" : "enrol_mfa" };
 }
 
 type SessionRow = typeof staffSessions.$inferSelect;
@@ -142,6 +144,12 @@ export async function startMfaEnrolment(
   const current = await readSession(db, token, now);
   if (!current) return fail(401, "session_expired", "Sign in again.");
   if (current.user.totpEnabledAt) return fail(409, "already_enrolled", "An authenticator is already set up.");
+  // Offer the same key until setup is finished, so reopening this step does not
+  // break an authenticator the person has already added. A reset clears it.
+  if (current.user.totpSecretEnc) {
+    const secret = decryptSecret(current.user.totpSecretEnc, authSecret);
+    return { ok: true, secret, otpauthUri: otpauthUri(secret, current.user.email) };
+  }
   const secret = newTotpSecret();
   await db
     .update(staffUsers)

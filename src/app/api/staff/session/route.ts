@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { clearStaffCookie, isSameOrigin, readStaffToken, staffCookie } from "@/lib/auth/request";
 import { authorise, signIn, signOut } from "@/lib/auth/staff";
 import { getDb } from "@/lib/db";
+import { env } from "@/lib/env";
 import { errorJson, readJson } from "@/lib/http";
 import { STAFF_ROLES } from "@/lib/roles";
 
@@ -31,11 +32,11 @@ export async function POST(request: Request) {
     email: value.email,
     password: value.password,
     userAgent: request.headers.get("user-agent"),
-  });
+  }, new Date(), { skipMfa: env().skipStaffMfa });
   if (!result.ok) return errorJson(result.status, result.code, result.message);
   return Response.json(
     { next: result.next },
-    { status: 200, headers: { "Set-Cookie": staffCookie(result.token, "pending_mfa") } },
+    { status: 200, headers: { "Set-Cookie": staffCookie(result.token, result.next === "signed_in" ? "signed_in" : "pending_mfa") } },
   );
 }
 
