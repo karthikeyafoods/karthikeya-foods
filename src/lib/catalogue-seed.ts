@@ -19,6 +19,7 @@ export function firstBatchRows() {
     allergens: item.allergens,
     ingredients: item.ingredients,
     storage: item.storage,
+    shelfLifeDays: item.shelfLifeDays,
     mrpPaise: printedPrices.get(item.sku) ?? item.mrpPaise,
     sellingPricePaise: printedPrices.get(item.sku) ?? item.sellingPricePaise,
     tradeRatePaise: item.tradeRatePaise,
