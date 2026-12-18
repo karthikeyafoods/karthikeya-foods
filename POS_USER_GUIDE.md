@@ -1,6 +1,7 @@
 # Store billing (till): user guide
 
 Open **/pos** on the counter computer or tablet (or Staff menu → Store billing). You need the Cashier, Store Manager, Admin or Owner role and to be assigned to the store.
+For multiple active tills, ask the administrator to select your counter in Employees. Close the shift before changing assignments.
 
 Before the first day, the owner or admin sets up:
 
@@ -25,7 +26,7 @@ Before the first day, the owner or admin sets up:
    - **Cash**: enter the amount given; the change is shown.
    - **UPI / Card**: the payment starts as *pending*. Press **Received** once the customer's payment shows as successful on your UPI app or card machine, or **Failed** if it did not go through. A pending payment blocks completion, so a bill is never closed on an unconfirmed payment.
    - **Split**: add more than one payment (for example ₹100 UPI and the rest in cash). The till shows what is still open.
-   - **Credit** (Store Manager only): the whole bill is on credit to a named customer with a mobile number. It cannot be split.
+   - **Credit** (Store Manager only): the whole bill requires a matching approved trade account and available credit. It cannot be split.
 6. Press **Complete bill**. The invoice number (for example `KF1/2026-27/00001`) is issued and the stock is taken from the store's shelf, earliest expiry first.
 
 If the network drops while completing, press Complete again: the till sends the same bill key, so the bill is never created twice and the stock is never taken twice.

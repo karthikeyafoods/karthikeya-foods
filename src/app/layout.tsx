@@ -8,7 +8,7 @@ const notoTelugu = Noto_Sans_Telugu({ variable: "--font-noto-telugu", subsets: [
 
 export const metadata: Metadata = {
   title: { default: "Karthikeya Foods | Andhra podis and pickles", template: "%s | Karthikeya Foods" },
-  description: "Andhra podis and pickles in small batches. Put the rice on. We'll bring the flavour.",
+  description: "Andhra podis and pickles in small batches. A spoonful of Andhra.",
   icons: { icon: "/brand/emblem.svg" },
 };
 

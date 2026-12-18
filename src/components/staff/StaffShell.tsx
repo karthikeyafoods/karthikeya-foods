@@ -77,7 +77,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
 
   if (!staff) return <p className="page py-16 text-ink-soft">Checking your session…</p>;
   const groups = NAV.map((section) => ({ ...section, items: section.items.filter((item) => !item.permission || can(staff, item.permission)) })).filter((section) => section.items.length);
-  const isActive = (href: string) => (href === "/staff" ? pathname === "/staff" : pathname.startsWith(href));
+  const isActive = (href: string) => (href === "/staff" ? pathname === "/staff" : pathname === href || pathname.startsWith(href + "/"));
   const current = groups.flatMap((section) => section.items).find((item) => isActive(item.href));
   const menu = (
     <nav aria-label="Administration" className="grid gap-4">
@@ -136,7 +136,13 @@ export function StaffShell({ children }: { children: ReactNode }) {
         </details>
         <aside className="hidden lg:block">{menu}</aside>
         <main id="main" className="min-w-0 [&_.grid>*]:min-w-0">
-          {children}
+          {current ? children : (
+            <section role="alert" className="rounded-2xl border border-line bg-white p-6">
+              <h1 className="text-2xl">This page is restricted</h1>
+              <p className="my-4">Your role doesn’t include this page. Ask an administrator if you need access.</p>
+              <Link className="btn btn-primary" href="/staff">Back to dashboard</Link>
+            </section>
+          )}
         </main>
       </div>
     </StaffContext.Provider>

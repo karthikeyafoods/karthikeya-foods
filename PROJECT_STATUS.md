@@ -1,7 +1,6 @@
 # Karthikeya Foods: project status
 
-Last reviewed: 18 Dec 2026, at `master` commit `7a839b8` plus the uncommitted business-suite work on branch
-`feature/production-ready-business-suite` (see DEVELOPMENT_PROGRESS.md; not yet committed, pushed or merged).
+Business suite merged on 18 Dec 2026 in PR #10 (e98f4f2). See [storefront and counter rollout](docs/storefront-launch.md) for the follow-up changes.
 
 This is the shared briefing for any AI assistant (Claude, ChatGPT) or developer
 working on this repository. Read it before you change anything. It contains no
@@ -79,7 +78,7 @@ All six phases of the sign-off are built and merged into `master`.
 | 6: Handover | `/api/health` (public summary; full detail with the scheduler secret), backup, restore and restore drill, OpenAPI docs, runbooks, staff guide, handover checklist |
 | After the phases | Customer email through Resend, with retries that never send the same email twice. A Dockerfile for staging and production. Staff sign-in fixes: the authenticator key no longer changes on reopen, and `STAFF_MFA=off` works in development only |
 
-**On branch `feature/production-ready-business-suite` (not merged):**
+**Business suite merged in PR #10:**
 
 | Area | What works |
 |---|---|
@@ -193,14 +192,15 @@ must use live keys.
 ## 7. GitHub repository status
 
 - **Repository:** `karthikeyafoods/karthikeya-foods` (private), default branch `master`. It belongs to the business's GitHub account.
-- **History:** 20 commits. Pull requests #1–#9 are merged; there are none open.
+- **History:** Pull requests #1–#10 are merged.
 - **Latest merges:**
+  - #10: business suite (e98f4f2)
   - #9: staff sign-in fixes (`1eb18d9`)
   - #8: staging and production preparation (`af87e60`)
   - #7: Resend email
   - #6: handover
   - #5: finance
-- **CI:** passed on #8 and #9 (5 Dec 2026). On every push and pull request it runs, against a PostgreSQL 17 service:
+- **CI:** passed on the business-suite merge (18 Dec 2026). On every push and pull request it runs, against a PostgreSQL 17 service:
   - typecheck, lint and tests
   - migrations on a real PostgreSQL server
   - the restore drill (its report is uploaded as an artifact)

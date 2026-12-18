@@ -204,3 +204,22 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Storefront hero. Keep the food and the headline separate on narrow screens. */
+.kf-feast { position:relative; isolation:isolate; overflow:hidden; background:linear-gradient(115deg,#491117,#76232a); color:#fff7e3 }
+.kf-copy { position:relative; z-index:1; width:47%; padding-block:clamp(3rem,5vw,5rem) }
+.kf-kicker { color:#f3d197; font-size:.73rem; font-weight:700; letter-spacing:.15em; text-transform:uppercase }
+.kf-copy h1 { margin:1.25rem 0 .8rem; font-size:clamp(3.5rem,6.15vw,5.75rem); line-height:.98; letter-spacing:-.035em; color:#fff7e3 }
+.kf-copy em { color:#ffd58f }
+.kf-telugu { color:#ffdfa9; font-size:1.13rem; margin:1.2rem 0 .65rem }
+.kf-feast-art { position:absolute; inset:0 0 0 45%; mask-image:linear-gradient(to right,transparent,#000 24%) }
+.kf-feast-art img { object-position:43% center }
+@media (max-width: 760px) {
+  .kf-feast {display:flex;flex-direction:column-reverse}
+  .kf-feast-art {position:relative;inset:auto;aspect-ratio:2.42;mask-image:none}
+  .kf-copy {width:100%;padding-block:1.65rem 2rem}
+  .kf-copy h1 {font-size:clamp(2.6rem,10vw,4.1rem);margin:.8rem 0}
+  .kf-copy h1 br {display:none}
+  .kf-kicker {font-size:.66rem;letter-spacing:.1em}
+  .kf-telugu {margin:.7rem 0}
+}

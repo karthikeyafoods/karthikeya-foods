@@ -64,6 +64,7 @@ export const rolePermissions = pgTable(
 );
 
 export const staffUsers = pgTable("staff_users", {
+  counterId: uuid("counter_id"),
   id: uuid("id").primaryKey().defaultRandom(),
   email: text("email").notNull().unique(),
   name: text("name").notNull(),

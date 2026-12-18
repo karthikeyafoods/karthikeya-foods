@@ -7,20 +7,16 @@ export function ContentPageView({ page }: { page: ContentPage }) {
   return (
     <article className="page max-w-3xl py-12">
       {!page.approved && <DraftNotice />}
+      {page.slug === "about" && !page.approved && <p className="eyebrow">Karthikeya Foods · Andhra podis and pickles</p>}
       <h1 className="text-4xl sm:text-5xl">{page.title}</h1>
       <hr className="gold-rule my-6" />
+      {page.slug === "about" && !page.approved && <p className="text-lg">We started with ten podis for the meals we love. Some days it’s a spoonful of Kandi Podi over hot rice. Other days it’s a crisp dosa folded over a layer of karam. What goes on your plate?</p>}
       <div className="prose-kf text-lg">
-        {page.sections.map((section, index) => (
+        {page.sections.filter(section => section.list?.length || section.paragraphs?.some(text => !isOwnerPlaceholder(text))).map((section, index) => (
           <section key={index}>
             {section.heading && <h2>{section.heading}</h2>}
             {section.paragraphs?.map((text, i) =>
-              isOwnerPlaceholder(text) ? (
-                <p key={i} className="rounded-lg border border-dashed border-gold px-4 py-3 text-base text-ink-soft">
-                  <span className="font-semibold">To be written by the owner:</span> {text.replace("[OWNER]", "").trim()}
-                </p>
-              ) : (
-                <p key={i}>{text}</p>
-              ),
+              isOwnerPlaceholder(text) ? null : <p key={i}>{text}</p>,
             )}
             {section.list && (
               <ul>

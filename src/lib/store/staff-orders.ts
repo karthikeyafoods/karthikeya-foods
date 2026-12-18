@@ -25,6 +25,11 @@ import { packingPlan } from "./fulfilment";
 
 export type OrderSearch = { q?: string | null; channel?: string | null; sku?: string | null; queue?: string | null };
 
+/** Null means central access. An empty assignment must return no rows. */
+function orderScope(ids?: string[] | null) {
+  return ids == null ? undefined : inArray(orders.locationId, ids);
+}
+
 /** Work queues shown on the staff home page and as order filters. */
 export const QUEUES = {
   to_pack: { label: "To pack", where: () => and(inArray(orders.paymentStatus, ["paid", "invoiced"]), inArray(orders.fulfilmentStatus, ["unfulfilled", "packing"]), eq(orders.fulfilmentSource, "dispatch")) },
@@ -34,8 +39,10 @@ export const QUEUES = {
 } as const;
 export type Queue = keyof typeof QUEUES;
 
-export async function searchOrders(db: Exec, search: OrderSearch, limit = 100) {
+export async function searchOrders(db: Exec, search: OrderSearch, limit = 100, locations?: string[] | null) {
   const filters: SQL[] = [];
+  const scope = orderScope(locations);
+  if (scope) filters.push(scope);
   const q = search.q?.trim();
   if (q) {
     const like = `%${q.replace(/[%_\\]/g, (char) => `\\${char}`)}%`;
@@ -78,10 +85,10 @@ export async function searchOrders(db: Exec, search: OrderSearch, limit = 100) {
   }));
 }
 
-export async function queueCounts(db: Exec) {
+export async function queueCounts(db: Exec, locations?: string[] | null) {
   const out: Record<Queue, number> = { to_pack: 0, review: 0, awaiting_payment: 0, dispatched: 0 };
   for (const queue of Object.keys(QUEUES) as Queue[]) {
-    const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(orders).where(QUEUES[queue].where());
+    const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(orders).where(and(QUEUES[queue].where(), orderScope(locations)));
     out[queue] = count;
   }
   return out;
@@ -90,8 +97,8 @@ export async function queueCounts(db: Exec) {
 type Event = { at: string; kind: string; title: string; detail?: string; actor?: string | null };
 
 /** Everything that happened to one order, oldest first, plus what packing would pick now. */
-export async function staffOrderDetail(db: Exec, reference: string, now = new Date()) {
-  const [order] = await db.select().from(orders).where(eq(orders.reference, reference.trim().toUpperCase())).limit(1);
+export async function staffOrderDetail(db: Exec, reference: string, now = new Date(), locations?: string[] | null) {
+  const [order] = await db.select().from(orders).where(and(eq(orders.reference, reference.trim().toUpperCase()), orderScope(locations))).limit(1);
   if (!order) return null;
   const lines = await db.select().from(orderLines).where(eq(orderLines.orderId, order.id)).orderBy(asc(orderLines.sku));
   const lineIds = lines.map((line) => line.id);

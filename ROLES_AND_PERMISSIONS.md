@@ -1,5 +1,7 @@
 # Roles and permissions
 
+For location-limited roles the server also applies [store and counter restrictions](docs/storefront-launch.md). These take precedence over the default permission matrix.
+
 Every staff screen and every staff API call checks a permission on the server; hiding a menu item is only a convenience. The tables below are generated from `src/lib/roles.ts`, the source of truth.
 
 ## How it works

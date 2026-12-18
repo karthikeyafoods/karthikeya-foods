@@ -8,7 +8,7 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
   const { appEnv, siteUrl } = env();
   if (appEnv !== "production") return { rules: { userAgent: "*", disallow: "/" } };
   return {
-    rules: { userAgent: "*", allow: "/", disallow: ["/api/"] },
+    rules: { userAgent: "*", allow: "/", disallow: ["/api/", "/staff", "/pos", "/account", "/orders/", "/checkout", "/basket"] },
     sitemap: `${siteUrl}/sitemap.xml`,
   };
 }

@@ -10,7 +10,7 @@ import { act, ActionButton, Field, Loading, Notice, Panel, Pill, StaffForm, useC
 type Role = { key: string; name: string; description: string; locationScope: "all" | "assigned"; isDefault: boolean; archived: boolean; permissions: string[]; members: number; editable: boolean };
 type PermissionInfo = { key: string; group: string; label: string };
 type Member = {
-  id: string; email: string; name: string; roleKey: string | null; phone: string | null; locationIds: string[];
+  id: string; email: string; name: string; roleKey: string | null; phone: string | null; counterId?: string | null; locationIds: string[];
   mfaEnabled: boolean; passwordResetRequired: boolean; disabled: boolean; locked: boolean;
 };
 type Location = {
@@ -73,7 +73,7 @@ export function Employees() {
               name: text(form, "name"),
               phone: text(form, "phone"),
               role: text(form, "role"),
-              locationIds: form.getAll("locationIds").map(String),
+              counterId: form.get("counterId") || null, locationIds: form.getAll("locationIds").map(String),
             });
             if (result.ok) done(`${text(form, "name")} added.`)(result);
             return result;
@@ -110,6 +110,13 @@ export function Employees() {
                   </label>
                 ))}
               </div>
+            <label className="label mt-3 block">Cashier counter
+              <select className="field" name="counterId" >
+                <option value="">Automatic only at a single-counter store</option>
+                {places.data.locations.flatMap(place => place.counters.filter(c => c.active).map(c =>
+                  <option key={c.id} value={c.id}>{place.name} · {c.name}</option>))}
+              </select>
+            </label>
             </fieldset>
           ) : null}
         </StaffForm>
@@ -176,7 +183,7 @@ export function Employees() {
                     if (role !== member.roleKey && !window.confirm(`Make ${member.name} ${roleName(role)}? They are signed out and sign in again with the new access.`)) return null;
                     const result = await act(`/api/staff/team/${member.id}`, {
                       ...(role !== member.roleKey ? { role } : {}),
-                      ...(places.data ? { locationIds: form.getAll("locationIds").map(String) } : {}),
+                      ...(places.data ? { counterId: form.get("counterId") || null, locationIds: form.getAll("locationIds").map(String) } : {}),
                     });
                     if (result.ok) done(`${member.name} updated.`)(result);
                     return result;
@@ -202,6 +209,13 @@ export function Employees() {
                           </label>
                         ))}
                       </div>
+            <label className="label mt-3 block">Cashier counter
+              <select className="field" name="counterId" defaultValue={member.counterId ?? ""}>
+                <option value="">Automatic only at a single-counter store</option>
+                {places.data.locations.flatMap(place => place.counters.filter(c => c.active).map(c =>
+                  <option key={c.id} value={c.id}>{place.name} · {c.name}</option>))}
+              </select>
+            </label>
                     </fieldset>
                   ) : null}
                 </StaffForm>

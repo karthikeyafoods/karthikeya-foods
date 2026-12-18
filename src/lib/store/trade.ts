@@ -83,7 +83,7 @@ export async function saveTradeAccount(db: Exec, actor: Staff, input: Record<str
 }
 
 /** What an account owes: credit invoices posted minus collections, across its orders. */
-async function outstandingFor(db: Exec, accountId: string): Promise<number> {
+export async function outstandingFor(db: Exec, accountId: string): Promise<number> {
   const [row] = await db
     .select({
       owed: sql<number>`coalesce(sum(case when ${financeEvents.kind} = 'credit_invoice' then ${financeEvents.amountPaise} when ${financeEvents.kind} = 'collection' then -${financeEvents.amountPaise} else 0 end), 0)::int`,
@@ -143,10 +143,11 @@ export async function createTradeOrder(db: Exec, actor: Staff, input: Record<str
   try {
     return await db.transaction(async (tx) => {
       // Lock the account row so two invoices cannot both fit under the limit.
-      await tx.select({ id: tradeAccounts.id }).from(tradeAccounts).where(eq(tradeAccounts.id, account.id)).for("update");
+      const [locked] = await tx.select().from(tradeAccounts).where(eq(tradeAccounts.id, account.id)).for("update");
+      if (!locked?.active || locked.creditLimitPaise == null) throw new Abort(fail(409, "no_credit", "This account is not approved for credit."));
       const owed = await outstandingFor(tx, account.id);
-      if (owed + total > account.creditLimitPaise!) {
-        throw new Abort(fail(409, "credit_limit", `This would take ${account.name} to ₹${((owed + total) / 100).toFixed(2)} owed, over the ₹${(account.creditLimitPaise! / 100).toFixed(2)} limit.`, { outstandingPaise: owed }));
+      if (owed + total > locked.creditLimitPaise) {
+        throw new Abort(fail(409, "credit_limit", `This would take ${account.name} to ₹${((owed + total) / 100).toFixed(2)} owed, over the ₹${(locked.creditLimitPaise / 100).toFixed(2)} limit.`, { outstandingPaise: owed }));
       }
       const packs = await tx.select({ id: variants.id, sku: variants.sku }).from(variants).where(inArray(variants.sku, skus));
       const today = istDate(now);

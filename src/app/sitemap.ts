@@ -11,6 +11,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const { categorySlugs, slugs } = await sitemapEntries(await getDb());
   return [
     { url: `${base}/` },
+    { url: `${base}/shop` },
     ...categorySlugs.map((slug) => ({ url: `${base}/shop/${slug}` })),
     ...slugs.map((slug) => ({ url: `${base}/products/${slug}` })),
   ];

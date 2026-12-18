@@ -22,6 +22,7 @@ import { randomBytes } from "node:crypto";
 import { audit } from "../audit";
 import type { StaffIdentity } from "../auth/staff";
 import {
+  tradeAccounts,
   billingCounters,
   cashMovements,
   costVersions,
@@ -47,6 +48,7 @@ import { can } from "../roles";
 import { Abort, fail, isUniqueViolation, istDate, newOrderReference, normalisePhone, type Exec, type Failure } from "./common";
 import { canUseLocation } from "./locations";
 import { includedTax } from "./pricing";
+import { outstandingFor } from "./trade";
 import { shelf } from "./stores";
 
 type Staff = StaffIdentity;
@@ -75,6 +77,7 @@ export async function openShift(db: Exec, actor: Staff, input: { counterId?: unk
   if (!counter) return fail(404, "not_found", "No such counter.");
   if (!counter.counter.active || !counter.location.active) return fail(409, "invalid_fields", "That counter or store is closed.");
   if (!canUseLocation(actor, counter.location.id)) return fail(403, "location_forbidden", "You are not assigned to that store.");
+  if (!(await myCounters(db, actor)).some(c => c.id === counter.counter.id)) return fail(403, "location_forbidden", "Ask an administrator to assign this counter.");
   try {
     const [shift] = await db
       .insert(posShifts)
@@ -98,7 +101,7 @@ export async function myShift(db: Exec, actor: Staff) {
     .where(and(eq(posShifts.staffId, actor.id), eq(posShifts.status, "open")))
     .orderBy(desc(posShifts.openedAt))
     .limit(1);
-  return row ?? null;
+  return row && (await myCounters(db, actor)).some(c => c.id === row.counter.id) ? row : null;
 }
 
 async function drawerCash(db: Exec, shiftId: string): Promise<number> {
@@ -266,7 +269,7 @@ export async function heldBills(db: Exec, actor: Staff) {
   return db
     .select({ id: posBills.id, cart: posBills.cart, totalPaise: posBills.totalPaise, label: posBills.holdLabel, createdAt: posBills.createdAt })
     .from(posBills)
-    .where(and(eq(posBills.locationId, shift.location.id), eq(posBills.status, "held")))
+    .where(and(eq(posBills.shiftId, shift.shift.id), eq(posBills.status, "held")))
     .orderBy(asc(posBills.createdAt));
 }
 
@@ -276,6 +279,7 @@ export async function voidHeldBill(db: Exec, actor: Staff, billId: string, reaso
   const [bill] = await db.select().from(posBills).where(eq(posBills.id, billId)).limit(1);
   if (!bill || bill.status !== "held") return fail(404, "not_found", "No held bill with that id.");
   if (!canUseLocation(actor, bill.locationId)) return fail(403, "location_forbidden", "You are not assigned to that store.");
+  if (!can(actor, "pos.manage") && (await myShift(db,actor))?.shift.id !== bill.shiftId) return fail(403, "forbidden", "This bill belongs to a different shift.");
   const updated = await db.update(posBills).set({ status: "voided", voidedAt: new Date(), voidReason: why }).where(and(eq(posBills.id, billId), eq(posBills.status, "held"))).returning({ id: posBills.id });
   if (!updated.length) return fail(409, "wrong_state", "That bill is no longer held.");
   await audit(db, { actor, action: "pos.bill_voided", entityType: "bill", entityId: billId, locationId: bill.locationId, reason: why });
@@ -313,6 +317,7 @@ export async function completeBill(db: Exec, actor: Staff, input: Record<string,
   const replay = async () => {
     const [done] = await db.select().from(posBills).where(eq(posBills.clientKey, clientKey)).limit(1);
     if (!done) return null;
+    if (done.staffId !== actor.id || !canUseLocation(actor, done.locationId)) return fail(403, "forbidden", "This bill belongs to another cashier.");
     if (done.status !== "completed") return fail(409, "wrong_state", "That bill was not completed.");
     const [order] = await db.select({ reference: orders.reference }).from(orders).where(eq(orders.id, done.orderId!)).limit(1);
     const cash = await db.select().from(posPayments).where(and(eq(posPayments.billId, done.id), eq(posPayments.method, "cash")));
@@ -342,6 +347,19 @@ export async function completeBill(db: Exec, actor: Staff, input: Record<string,
       const paid = counted.reduce((sum, p) => sum + p.amountPaise, 0);
       if (paid !== priced.totalPaise) throw new Abort(fail(422, "amount_mismatch", `Payments add up to ₹${(paid / 100).toFixed(2)} but the bill is ₹${(priced.totalPaise / 100).toFixed(2)}.`));
 
+      let tradeAccountId: string | null = null;
+      if (credit) {
+        const matches = await tx.select().from(tradeAccounts)
+          .where(and(eq(tradeAccounts.active, true), eq(tradeAccounts.phone, customerPhone!)))
+          .orderBy(asc(tradeAccounts.id)).limit(2).for("update");
+        const account = matches[0];
+        if (matches.length !== 1 || account.creditLimitPaise == null ||
+            account.name.trim().toLowerCase() !== customerName!.trim().toLowerCase())
+          throw new Abort(fail(409, "no_credit", "Use the registered name and unique mobile of an approved credit account."));
+        if (await outstandingFor(tx, account.id) + paid > account.creditLimitPaise)
+          throw new Abort(fail(409, "credit_limit", "This bill exceeds the available credit."));
+        tradeAccountId = account.id;
+      }
       // Stock: this store's shelf, released and in date, earliest expiry first. Rows are locked.
       const today = istDate(now);
       const pool = await shelf(tx, shift.location.id, { variantIds: priced.lines.map((line) => line.variantId), lock: true, sellableOn: today });
@@ -374,6 +392,7 @@ export async function completeBill(db: Exec, actor: Staff, input: Record<string,
           reference: newOrderReference(),
           channel: "retail",
           externalOrderId: invoiceNumber,
+          tradeAccountId,
           contactName: customerName,
           contactPhone: customerPhone,
           paymentStatus: credit ? "invoiced" : "paid",
@@ -433,7 +452,7 @@ export async function completeBill(db: Exec, actor: Staff, input: Record<string,
         const resumed = await tx
           .update(posBills)
           .set(values)
-          .where(and(eq(posBills.id, heldId), eq(posBills.status, "held"), eq(posBills.locationId, shift.location.id)))
+          .where(and(eq(posBills.id, heldId), eq(posBills.status, "held"), eq(posBills.shiftId, shift.shift.id)))
           .returning({ id: posBills.id });
         if (!resumed.length) throw new Abort(fail(409, "wrong_state", "That held bill was already finished or voided."));
         billId = resumed[0].id;
@@ -476,6 +495,7 @@ export async function completeBill(db: Exec, actor: Staff, input: Record<string,
 export async function receipt(db: Exec, actor: Staff, invoiceNumber: string) {
   const [bill] = await db.select().from(posBills).where(eq(posBills.invoiceNumber, invoiceNumber)).limit(1);
   if (!bill || bill.status !== "completed" || !canUseLocation(actor, bill.locationId)) return null;
+  if (!can(actor, "pos.manage") && (bill.staffId !== actor.id || !(await myCounters(db,actor)).some(c => c.id === bill.counterId))) return null;
   const [place] = await db.select().from(locations).where(eq(locations.id, bill.locationId)).limit(1);
   const [counter] = await db.select().from(billingCounters).where(eq(billingCounters.id, bill.counterId)).limit(1);
   const lines = await db
@@ -639,5 +659,9 @@ export async function myCounters(db: Exec, actor: Staff) {
     .innerJoin(locations, eq(locations.id, billingCounters.locationId))
     .where(and(eq(billingCounters.active, true), eq(locations.active, true), eq(locations.kind, "store")))
     .orderBy(asc(locations.code), asc(billingCounters.code));
-  return rows.filter((row) => canUseLocation(actor, row.locationId));
+  const local = rows.filter((row) => canUseLocation(actor, row.locationId));
+  if (actor.locationScope === "all" || can(actor, "pos.manage")) return local;
+  if (actor.counterId) return local.filter(row => row.id === actor.counterId);
+  // Compatibility for stores with exactly one active till.
+  return local.filter(row => local.filter(other => other.locationId === row.locationId).length === 1);
 }

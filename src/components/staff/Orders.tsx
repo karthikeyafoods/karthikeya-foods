@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { act, ActionButton, Field, label, Loading, Notice, Panel, Pill, rupees, StaffForm, statusTone, text, toPaise, useCan, useStaffData, when } from "./kit";
+import { act, ActionButton, Field, label, Loading, Notice, Panel, Pill, rupees, StaffForm, statusTone, text, toPaise, useCan, useStaff, useStaffData, when } from "./kit";
 
 type Row = {
   reference: string;
@@ -24,12 +24,17 @@ const CHANNELS = ["website", "phone", "whatsapp", "retail", "wholesale"];
 
 export function Today() {
   const can = useCan();
+  const local = useStaff().locationScope === "assigned";
   const orders = useStaffData<{ counts: Counts }>(can("orders.view") ? "/api/admin/orders?queue=to_pack" : null);
   const lots = useStaffData<{ lots: Array<{ state: string; bestBefore: string; onHand: number }> }>(can("inventory.manage") ? "/api/admin/lots" : null);
   const [soon] = useState(() => new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
   return (
     <div className="grid gap-6">
       <h1 className="text-3xl">Today</h1>
+      {local && can("locations.view") && <Panel title="Your stores">
+        <div className="flex flex-wrap gap-3"><Link className="btn btn-primary" href="/staff/stock">Stock by location</Link>
+        {can("pos.bill") && <Link className="btn btn-secondary" href="/pos">Store billing</Link>}</div>
+      </Panel>}
       {can("orders.view") ? (
         <Panel title="Order queues">
           <Loading state={orders} />
@@ -74,7 +79,7 @@ export function Today() {
           ) : null}
         </Panel>
       ) : null}
-      {!can("orders.view") && !can("inventory.manage") && !can("reports.aggregate") ? <Notice>Use the menu above for the screens your role can open.</Notice> : null}
+      {!can("locations.view") && !can("orders.view") && !can("reports.aggregate") ? <Notice>Use the menu above for the screens your role can open.</Notice> : null}
     </div>
   );
 }

@@ -1,3 +1,6 @@
+import { queueCounts, searchOrders, staffOrderDetail } from "@/lib/store/staff-orders";
+import { saveTradeAccount, outstandingFor } from "@/lib/store/trade";
+import { paidOrder } from "./store-fixture";
 /**
  * Phases 6 and 7: stock at locations, transfers, and store counter billing.
  * All stores, people and amounts are TEST DATA.
@@ -232,5 +235,39 @@ describe("store counter billing", () => {
     expect(ledger.map((row) => [row.kind, row.amountPaise]).sort()).toEqual([["collection", 25_800], ["refund", -12_900]]);
     const bills = await handle.db.select().from(posBills).where(eq(posBills.status, "completed"));
     expect(new Set(bills.map((bill) => bill.invoiceNumber)).size).toBe(bills.length);
+  });
+});
+
+describe("store boundaries", () => {
+  it("excludes website orders from assigned locations, counts and detail", async () => {
+    const ref = await paidOrder(handle.db, [{sku:"KF-PALLI-100",quantity:1}],now);
+    expect((await queueCounts(handle.db)).to_pack).toBeGreaterThan(0);
+    expect((await queueCounts(handle.db,[storeA])).to_pack).toBe(0);
+    expect(await searchOrders(handle.db,{},100,[])).toEqual([]);
+    expect(await searchOrders(handle.db,{},100,[storeB])).toEqual([]);
+    expect((await searchOrders(handle.db,{},100,[storeA])).length).toBeGreaterThan(0);
+    expect(await staffOrderDetail(handle.db,ref,now,[storeA])).toBeNull();
+  });
+  it("requires explicit counter assignment at multi-counter stores", async () => {
+    await saveCounter(handle.db, owner, "TEST-STORE-A", {code:"C2",name:"Counter 2"});
+    expect(await myCounters(handle.db,cashier)).toEqual([]);
+    const assigned = {...cashier,counterId:counterA};
+    expect((await myCounters(handle.db,assigned)).map(c=>c.id)).toEqual([counterA]);
+    const second = (await myCounters(handle.db,manager)).find(c=>c.code==="C2")!;
+    expect(await openShift(handle.db,assigned,{counterId:second.id,openingCashPaise:0})).toMatchObject({ok:false,code:"location_forbidden"});
+  });
+  it("allows only approved credit within the shared trade balance", async () => {
+    const bill = {clientKey:key(95),customerName:"TEST Shop",customerPhone:"9876543210",cart:[{sku:"KF-PALLI-100",quantity:1}],payments:[{method:"credit",amountPaise:12900}]};
+    expect(await completeBill(handle.db,manager,bill,now)).toMatchObject({ok:false,code:"no_credit"});
+    const account = {code:"TEST-SHOP",kind:"retailer",name:bill.customerName,phone:bill.customerPhone,creditLimitPaise:12000};
+    expect(await saveTradeAccount(handle.db,owner,account,{create:true})).toMatchObject({ok:true});
+    expect(await completeBill(handle.db,manager,bill,now)).toMatchObject({ok:false,code:"credit_limit"});
+    await saveTradeAccount(handle.db,owner,{...account,creditLimitPaise:12900},{create:false});
+    const done=await completeBill(handle.db,manager,bill,now);
+    expect(done).toMatchObject({ok:true});
+    if(!done.ok)return;
+    const [order]=await handle.db.select().from(orders).where(eq(orders.externalOrderId,done.invoiceNumber));
+    expect(await outstandingFor(handle.db,order.tradeAccountId!)).toBe(12900);
+    expect(await completeBill(handle.db,manager,{...bill,clientKey:key(96)},now)).toMatchObject({ok:false,code:"credit_limit"});
   });
 });

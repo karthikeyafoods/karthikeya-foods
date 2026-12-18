@@ -121,7 +121,7 @@ export const catalogue: readonly Variant[] = [
   pendingPodi({
     sku: "KF-COCONUT-100",
     slug: "coconut-karam",
-    name: "Coconut Karam",
+    name: "Coconut Putnalu Podi",
     aliases: ["karam", "kobbari"],
   }),
   pendingPodi({
@@ -145,7 +145,7 @@ export const catalogue: readonly Variant[] = [
   pendingPodi({
     sku: "KF-USIRI-100",
     slug: "usiri-podi",
-    name: "Usiri Podi",
+    name: "Usiri Karam Podi",
     aliases: ["amla"],
   }),
   pendingPodi({

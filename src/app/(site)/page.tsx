@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { FullLogo } from "@/components/Logo";
+import Image from "next/image";
 import { ProductCard } from "@/components/ProductCard";
 import { Banners, StoryText } from "@/components/SiteContent";
 import { listPublicCatalogue } from "@/lib/catalogue-store";
@@ -17,28 +17,21 @@ const IDEAS = [
 export default function HomePage() {
   return (
     <>
-      <section className="border-b border-line">
-        <div className="page grid items-center gap-10 py-12 md:grid-cols-[1.15fr_1fr] md:py-20">
-          <div>
-            <p className="eyebrow">Andhra podis and pickles</p>
-            <h1 className="mt-3 text-[2.6rem] sm:text-6xl">Put the rice on. We&apos;ll bring the flavour.</h1>
-            <p className="mt-5 max-w-xl text-lg text-ink-soft">
-              Andhra podis and pickles, made in small batches and packed for everyday meals.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link href="/shop" className="btn btn-primary">
-                Explore the Range
-              </Link>
-              <Link href="/serving-ideas" className="btn btn-secondary">
-                Serving ideas
-              </Link>
+      <section className="kf-feast" aria-labelledby="welcome">
+        <div className="page">
+          <div className="kf-copy">
+            <p className="kf-kicker">Karthikeya Foods &nbsp; / &nbsp; Andhra Pradesh</p>
+            <h1 id="welcome">A spoonful <br />of <em>Andhra.</em></h1>
+            <p className="kf-telugu" lang="te">ప్రతి ముద్దలో మన ఇంటి రుచి</p>
+            <p className="max-w-md text-base text-ivory/90 sm:text-lg">A pinch of podi on a hot dosa. A little avakaya with curd rice. Find the flavour that takes you home.</p>
+            <div className="mt-7 flex flex-wrap items-center gap-5">
+              <Link className="btn bg-ivory text-burgundy hover:bg-gold-soft" href="/shop">Shop the range <span aria-hidden="true">→</span></Link>
+              <Link className="py-3 font-semibold text-ivory underline underline-offset-4" href="/serving-ideas">Serving ideas</Link>
             </div>
           </div>
-          <div className="flex justify-center md:justify-end">
-            <div className="rounded-[2rem] bg-ivory-deep p-6 sm:p-10">
-              <FullLogo width={340} className="h-auto w-full max-w-[340px]" />
-            </div>
-          </div>
+        </div>
+        <div className="kf-feast-art">
+          <Image fill unoptimized preload src="/food/table.webp" alt="Andhra podis in brass bowls beside mango pickle, rice and dosa" className="object-cover" />
         </div>
       </section>
 
@@ -46,9 +39,9 @@ export default function HomePage() {
         <Banners />
       </Suspense>
 
-      <section className="page py-14" aria-labelledby="range-heading">
+      <section className="page py-10 sm:py-14" aria-labelledby="range-heading">
         <h2 id="range-heading" className="text-3xl sm:text-4xl">
-          The range
+          From our kitchen
         </h2>
         <hr className="gold-rule my-5" />
         <Suspense fallback={<p className="text-ink-soft">Loading the range…</p>}>
@@ -59,7 +52,7 @@ export default function HomePage() {
       <section className="bg-green text-ivory" aria-labelledby="ideas-heading">
         <div className="page py-14">
           <h2 id="ideas-heading" className="text-3xl text-ivory sm:text-4xl">
-            How to eat it
+            Three ways to enjoy your first spoonful
           </h2>
           <ul className="mt-8 grid gap-5 sm:grid-cols-3">
             {IDEAS.map((idea) => (
@@ -83,8 +76,8 @@ export default function HomePage() {
           Made in small batches
         </h2>
         <div>
-          <Suspense fallback={<p className="text-lg text-ink-soft">Twelve podis to begin with, each made in a small first batch, with pickles to follow.</p>}>
-            <StoryText fallback="Twelve podis to begin with, each made in a small first batch, with pickles to follow." />
+          <Suspense fallback={<p className="text-lg text-ink-soft">Our first collection brings together ten Andhra podis. Try Palli Karam with hot rice and ghee, or start your morning with Idli Karam and sesame oil.</p>}>
+            <StoryText fallback="Our first collection brings together ten Andhra podis. Try Palli Karam with hot rice and ghee, or start your morning with Idli Karam and sesame oil." />
           </Suspense>
           <Link href="/about" className="btn btn-secondary mt-6">
             Read our story

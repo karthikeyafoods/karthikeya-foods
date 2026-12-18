@@ -2,8 +2,7 @@
 export function DraftNotice() {
   return (
     <div role="note" className="mb-8 rounded-xl border border-gold bg-gold-soft/50 px-4 py-3 text-sm text-ink">
-      <strong className="font-semibold">Draft.</strong> This page is waiting for the owner&apos;s approval, and some details are still
-      to be filled in.
+      <strong>Preview.</strong> We’re still confirming the details on this page.
     </div>
   );
 }
