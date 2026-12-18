@@ -4,13 +4,12 @@ import { authorise, signIn, signOut } from "@/lib/auth/staff";
 import { getDb } from "@/lib/db";
 import { env } from "@/lib/env";
 import { errorJson, readJson } from "@/lib/http";
-import { STAFF_ROLES } from "@/lib/roles";
 
 /** Who is signed in. */
 export async function GET(request: Request) {
   await connection();
   const db = await getDb();
-  const result = await authorise(db, readStaffToken(request), STAFF_ROLES);
+  const result = await authorise(db, readStaffToken(request), "any");
   if (!result.ok) return errorJson(result.status, result.code, result.message);
   return Response.json({ staff: result.staff });
 }

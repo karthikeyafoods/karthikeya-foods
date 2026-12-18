@@ -158,7 +158,7 @@ export function OrderView({ reference, startPayment }: { reference: string; star
       <div className="mt-6 space-y-4">
         <p className="text-lg">We could not open order {reference} on this device.</p>
         <Link href={`/track?reference=${encodeURIComponent(reference)}`} className="btn btn-primary">
-          Track it with your email or mobile
+          Track it with your email
         </Link>
       </div>
     );

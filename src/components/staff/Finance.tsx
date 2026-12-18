@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { act, ActionButton, Field, label, Loading, Notice, Panel, Pill, rupees, StaffForm, text, toPaise, useStaffData, when } from "./kit";
 
-const SECTIONS = ["Payouts and bank", "Trade invoices", "Costs", "Discrepancies", "Ledger"] as const;
+const SECTIONS = ["Payouts and bank", "Trade invoices", "Expenses", "Costs", "Discrepancies", "Ledger"] as const;
 type Section = (typeof SECTIONS)[number];
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
@@ -20,6 +20,7 @@ export function Finance() {
       </div>
       {section === "Payouts and bank" ? <Payouts /> : null}
       {section === "Trade invoices" ? <Invoices /> : null}
+      {section === "Expenses" ? <Expenses /> : null}
       {section === "Costs" ? <Costs /> : null}
       {section === "Discrepancies" ? <Discrepancies /> : null}
       {section === "Ledger" ? <Ledger /> : null}
@@ -525,5 +526,150 @@ function Ledger() {
         </table>
       </div>
     </Panel>
+  );
+}
+
+type ExpenseList = {
+  categories: Record<string, string>;
+  totalPaise: number;
+  byCategory: Record<string, number>;
+  byStore: Record<string, number>;
+  expenses: Array<{ reference: string; date: string; category: string; store: string | null; amountPaise: number; memo: string | null; reversal: boolean; reversed: boolean; by: string | null }>;
+};
+
+function Expenses() {
+  const [filters, setFilters] = useState(() => ({ from: `${today().slice(0, 8)}01`, to: today(), category: "", location: "" }));
+  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString();
+  const state = useStaffData<ExpenseList>(`/api/admin/finance/expenses?${query}`);
+  const places = useStaffData<{ locations: Array<{ code: string; name: string; active: boolean }> }>("/api/admin/locations");
+  const categories = state.data?.categories ?? {};
+  const stores = (places.data?.locations ?? []).filter((row) => row.active);
+  return (
+    <>
+      <Panel title="Record an expense">
+        <StaffForm
+          submitLabel="Record expense"
+          onSubmit={async (form) => {
+            const amount = toPaise(form.get("amount"));
+            if (amount == null || Number.isNaN(amount)) return "Enter the amount in rupees, e.g. 1500.00.";
+            const result = await act("/api/admin/finance/spend", { kind: "expense", category: text(form, "category"), locationCode: text(form, "location") || null, effectiveDate: text(form, "date"), amountPaise: amount, reference: text(form, "reference") || undefined, memo: text(form, "memo") || undefined });
+            if (result.ok) state.reload();
+            return result;
+          }}
+        >
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Category">
+              <select name="category" className="field" required>
+                {Object.entries(categories).map(([key, name]) => (
+                  <option key={key} value={key}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Store" hint="Leave as company-wide unless it belongs to one store.">
+              <select name="location" className="field" defaultValue="">
+                <option value="">Company-wide</option>
+                {stores.map((row) => (
+                  <option key={row.code} value={row.code}>
+                    {row.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Date">
+              <input name="date" type="date" className="field" required defaultValue={today()} />
+            </Field>
+            <Field label="Amount (₹)">
+              <input name="amount" className="field" inputMode="decimal" required />
+            </Field>
+            <Field label="Bill or voucher number (optional)" hint="Stops the same bill being entered twice.">
+              <input name="reference" className="field" pattern="[A-Za-z0-9][A-Za-z0-9_.\/:\-]{2,79}" />
+            </Field>
+            <Field label="Note">
+              <input name="memo" className="field" maxLength={300} placeholder="e.g. December shop rent" />
+            </Field>
+          </div>
+        </StaffForm>
+      </Panel>
+      <Panel
+        title={`Expenses: ${rupees(state.data?.totalPaise ?? 0)}`}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <input type="date" className="field !py-1.5" aria-label="From" value={filters.from} onChange={(event) => setFilters({ ...filters, from: event.target.value })} />
+            <input type="date" className="field !py-1.5" aria-label="To" value={filters.to} onChange={(event) => setFilters({ ...filters, to: event.target.value })} />
+            <select className="field !py-1.5" aria-label="Category filter" value={filters.category} onChange={(event) => setFilters({ ...filters, category: event.target.value })}>
+              <option value="">All categories</option>
+              {Object.entries(categories).map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <select className="field !py-1.5" aria-label="Store filter" value={filters.location} onChange={(event) => setFilters({ ...filters, location: event.target.value })}>
+              <option value="">All stores</option>
+              {stores.map((row) => (
+                <option key={row.code} value={row.code}>
+                  {row.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        }
+      >
+        <Loading state={state} />
+        {state.data ? (
+          <>
+            <ul className="mb-3 flex flex-wrap gap-2 text-sm">
+              {Object.entries(state.data.byCategory).map(([key, value]) => (
+                <li key={key} className="rounded-full border border-line bg-white/60 px-3 py-1">
+                  {categories[key] ?? label(key)}: {rupees(value)}
+                </li>
+              ))}
+            </ul>
+            {state.data.expenses.length === 0 ? <p className="text-sm text-ink-soft">No expenses in this period.</p> : null}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead className="border-b border-line text-ink-soft">
+                  <tr>
+                    <th className="py-2 pr-3">Date</th>
+                    <th className="pr-3">Category</th>
+                    <th className="pr-3">Store</th>
+                    <th className="pr-3">Note</th>
+                    <th className="text-right">Amount</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.data.expenses.map((row) => (
+                    <tr key={row.reference} className="border-b border-line/60">
+                      <td className="py-1.5 pr-3">{row.date}</td>
+                      <td className="pr-3">{categories[row.category] ?? label(row.category)}</td>
+                      <td className="pr-3">{row.store ?? "Company"}</td>
+                      <td className="pr-3">
+                        {row.memo} {row.reversal ? <Pill tone="warn">reversal</Pill> : null} {row.reversed ? <Pill tone="bad">reversed</Pill> : null}
+                      </td>
+                      <td className="text-right tabular-nums">{rupees(row.amountPaise)}</td>
+                      <td className="text-right">
+                        {!row.reversal && !row.reversed ? (
+                          <ActionButton
+                            label="Reverse"
+                            run={async () => {
+                              const reason = window.prompt("Why reverse this expense?");
+                              return reason ? act("/api/admin/finance/ledger", { reference: row.reference, reason }) : { ok: false, status: 0, message: "A reason is needed.", data: {} };
+                            }}
+                            done={state.reload}
+                          />
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : null}
+      </Panel>
+    </>
   );
 }

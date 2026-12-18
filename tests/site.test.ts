@@ -1,13 +1,28 @@
 import { describe, expect, it } from "vitest";
 import { CONTENT_PAGES, isOwnerPlaceholder } from "@/content/pages";
-import { categoryFromRoute, categoryPath, formatWeight, packLines, priceDisplay, shopHref, shopQuery } from "@/lib/site";
+import { getPublicCategory } from "@/lib/catalogue-store";
+import { categoryPath, formatWeight, imageUrl, packLines, priceDisplay, shopHref, shopQuery } from "@/lib/site";
+import { freshDb } from "./helpers";
 
 describe("shop URLs", () => {
-  it("maps /shop/podis and /shop/pickles to categories and back", () => {
-    expect(categoryFromRoute("podis")).toBe("podi");
-    expect(categoryFromRoute("pickles")).toBe("pickle");
-    expect(categoryFromRoute("toString")).toBeNull();
-    expect(categoryPath("pickle")).toBe("/shop/pickles");
+  it("maps /shop/podis and /shop/pickles to categories and back", async () => {
+    // Categories now live in the database (migration 0007 keeps the old URLs).
+    const handle = await freshDb();
+    try {
+      expect((await getPublicCategory(handle.db, "podis"))?.code).toBe("podi");
+      expect((await getPublicCategory(handle.db, "pickles"))?.code).toBe("pickle");
+      expect(await getPublicCategory(handle.db, "toString")).toBeNull();
+      expect(await getPublicCategory(handle.db, "constructor")).toBeNull();
+    } finally {
+      await handle.close();
+    }
+    expect(categoryPath("pickles")).toBe("/shop/pickles");
+  });
+
+  it("shows stored images only from safe addresses", () => {
+    expect(imageUrl("https://cdn.example.test/a.jpg")).toBe("https://cdn.example.test/a.jpg");
+    expect(imageUrl("/images/a.jpg")).toBe("/images/a.jpg");
+    expect(imageUrl(null)).toBeNull();
   });
 
   it("keeps only known filters, so shared links stay clean", () => {

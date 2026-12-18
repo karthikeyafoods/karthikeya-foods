@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { audit } from "../audit";
 import type { Actor } from "../catalogue-store";
 import { coupons, variants } from "../db/schema";
+import { can } from "../roles";
 import { fail, isUniqueViolation, type Exec, type Failure } from "./common";
 
 /** GST slabs in basis points (0%, 5%, 12%, 18%). */
@@ -77,7 +78,7 @@ export async function createCoupon(
   if (channel !== "website") return fail(400, "invalid_fields", "Offer codes work on the website only for now.");
   const budgetPaise = input.budgetPaise == null || input.budgetPaise === "" ? null : input.budgetPaise;
   if (budgetPaise !== null && (!Number.isInteger(budgetPaise) || (budgetPaise as number) < 1)) return fail(400, "invalid_fields", "Budget is whole paise, 1 or more.");
-  const ownerApproves = actor.role === "owner";
+  const ownerApproves = can(actor, "offers.approve");
   try {
     await db.insert(coupons).values({
       code,
@@ -114,7 +115,7 @@ export async function updateCoupon(
   if (!coupon) return fail(404, "not_found", "No offer with that code.");
   const next: Partial<typeof coupons.$inferInsert> = {};
   if (change.approve === true) {
-    if (actor.role !== "owner") return fail(403, "owner_required", "Only the owner approves offers.");
+    if (!can(actor, "offers.approve")) return fail(403, "owner_required", "Only the owner or an admin approves offers.");
     if (coupon.approvedAt) return fail(409, "already_approved", "This offer is already approved.");
     next.approvedBy = actor.id;
     next.approvedAt = new Date();

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api, saveOrderToken } from "@/lib/client/basket";
 import { Alert } from "./Summary";
 
-/** Guest tracking: order number + checkout email/mobile, then a one-time code. */
+/** Guest tracking: order number + checkout email, then a one-time code by email. */
 export function TrackView({ initialReference }: { initialReference: string }) {
   const router = useRouter();
   const [reference, setReference] = useState(initialReference);
@@ -49,9 +49,9 @@ export function TrackView({ initialReference }: { initialReference: string }) {
           </div>
           <div>
             <label htmlFor="contact" className="label">
-              Email or mobile used at checkout
+              Email used at checkout
             </label>
-            <input id="contact" className="field" value={contact} onChange={(event) => setContact(event.target.value)} autoComplete="email" required />
+            <input id="contact" type="email" className="field" value={contact} onChange={(event) => setContact(event.target.value)} autoComplete="email" required />
           </div>
           <button type="submit" className="btn btn-primary" disabled={busy}>
             Send me a code

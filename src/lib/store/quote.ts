@@ -6,7 +6,7 @@
  * with the new one.
  */
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
-import { coupons, orders, priceRevisions, productRevisions, products, variants } from "../db/schema";
+import { categories, coupons, orders, priceRevisions, productRevisions, products, variants } from "../db/schema";
 import { fail, hashOf, type Exec, type Failure } from "./common";
 import { checkPin, packShipsTo } from "./delivery";
 import { availableUnits } from "./inventory";
@@ -91,16 +91,40 @@ export async function sellablePacks(db: Exec, skus: string[]) {
       slug: products.slug,
       productState: products.publishState,
       name: productRevisions.name,
+      packState: variants.publishState,
+      productOnline: products.availableOnline,
+      packOnline: variants.availableOnline,
+      categoryActive: categories.active,
     })
     .from(variants)
     .innerJoin(products, eq(products.id, variants.productId))
+    .leftJoin(categories, eq(categories.code, products.categoryCode))
     .leftJoin(productRevisions, and(eq(productRevisions.productId, products.id), eq(productRevisions.revision, products.publishedRevision)))
     .leftJoin(priceRevisions, and(eq(priceRevisions.variantId, variants.id), eq(priceRevisions.revision, variants.publishedPriceRevision)))
     .where(inArray(variants.sku, skus));
 }
 
+type PackRow = Awaited<ReturnType<typeof sellablePacks>>[number];
+
+/**
+ * Listed on the website: published with live text, not taken off the website
+ * (product or pack), not archived and not in a closed category. Price and GST
+ * are checked separately so the customer is told which is missing.
+ */
+export function listedOnline(pack: PackRow | undefined): pack is PackRow & { name: string } {
+  return Boolean(
+    pack &&
+      pack.productState === "published" &&
+      pack.name &&
+      pack.productOnline &&
+      pack.packOnline &&
+      pack.packState !== "archived" &&
+      pack.categoryActive !== false,
+  );
+}
+
 /** Discount already promised on live orders for an offer, for its budget. */
-async function discountGiven(db: Exec, code: string): Promise<number> {
+export async function discountGiven(db: Exec, code: string): Promise<number> {
   const [{ given }] = await db
     .select({ given: sql<number>`coalesce(sum(${orders.discountPaise}), 0)::int` })
     .from(orders)
@@ -130,7 +154,7 @@ export async function buildQuote(
   for (const line of basket) {
     const pack = packs.find((row) => row.sku === line.sku);
     const label = pack?.name ?? line.sku;
-    if (!pack || pack.productState !== "published" || !pack.name) {
+    if (!listedOnline(pack)) {
       blockers.push({ sku: line.sku, code: "not_available", message: `${line.sku} is not on sale.` });
       continue;
     }
@@ -252,7 +276,7 @@ export async function packAvailability(db: Exec, skus: string[], now = new Date(
   return new Map(
     skus.map((sku) => {
       const pack = packs.find((row) => row.sku === sku);
-      const sellable = Boolean(pack && pack.productState === "published" && pack.name && pack.sellingPricePaise != null && pack.taxRateBasisPoints != null);
+      const sellable = Boolean(listedOnline(pack) && pack.sellingPricePaise != null && pack.taxRateBasisPoints != null);
       return [sku, { sellable, available: sellable && pack ? (stock.get(pack.variantId) ?? 0) : 0 }];
     }),
   );

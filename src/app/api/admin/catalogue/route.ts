@@ -6,6 +6,6 @@ import { can } from "@/lib/roles";
 export async function GET(request: Request) {
   const auth = await requireStaff(request, "catalogue.view");
   if (!auth.ok) return auth.response;
-  const products = await staffCatalogue(auth.db, can(auth.staff.role, "catalogue.view_private_prices"));
+  const products = await staffCatalogue(auth.db, can(auth.staff, "catalogue.view_private_prices"));
   return Response.json({ products }, { headers: { "cache-control": "no-store" } });
 }

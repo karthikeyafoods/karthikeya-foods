@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { listPublicCatalogue } from "@/lib/catalogue-store";
 import { getDb } from "@/lib/db";
-import { CATEGORY_LABEL, categoryPath } from "@/lib/site";
+import { categoryPath } from "@/lib/site";
 
 const linkClass = "flex min-h-12 shrink-0 items-center whitespace-nowrap px-3 text-ink hover:text-burgundy hover:underline underline-offset-4";
 
@@ -10,10 +10,10 @@ const linkClass = "flex min-h-12 shrink-0 items-center whitespace-nowrap px-3 te
 export async function CategoryNav() {
   await connection();
   const { categories } = await listPublicCatalogue(await getDb());
-  return categories.map(({ category }) => (
+  return categories.map(({ category, slug, name }) => (
     <li key={category}>
-      <Link href={categoryPath(category)} className={linkClass}>
-        {CATEGORY_LABEL[category].plural}
+      <Link href={categoryPath(slug)} className={linkClass}>
+        {name}
       </Link>
     </li>
   ));

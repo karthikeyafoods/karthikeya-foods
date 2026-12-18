@@ -22,7 +22,8 @@ import type { OrderRow } from "./orders";
 export type Pick = { orderLineId: string; sku: string; lotId: string; lotCode: string; bestBefore: string; quantity: number; fromHold: boolean };
 export type PackingPlan = { picks: Pick[]; short: Array<{ sku: string; missing: number }> };
 
-const onHandSql = sql<number>`coalesce((select sum(m.quantity) from stock_movements m where m.lot_id = "lots"."id"), 0)::int`;
+// Main stock only (location null). Store shelves are counted per location in stores.ts.
+const onHandSql = sql<number>`coalesce((select sum(m.quantity) from stock_movements m where m.lot_id = "lots"."id" and m.location_id is null), 0)::int`;
 const reservedSql = sql<number>`coalesce((select sum(r.quantity) from reservations r where r.lot_id = "lots"."id" and r.status = 'live'), 0)::int`;
 
 /** Which lots to pack this order from. Locks the lots when called inside dispatch. */
@@ -78,11 +79,19 @@ async function lockOrder(tx: Exec, reference: string): Promise<OrderRow | null> 
 
 const PAID_FOR_DISPATCH = ["paid", "invoiced"];
 
+/** Why an order must not be packed or dispatched, or null when it may be. */
+function fulfilmentBlocker(order: OrderRow): Failure | null {
+  if (!PAID_FOR_DISPATCH.includes(order.paymentStatus)) return fail(409, "not_paid", "Pack and dispatch only paid orders (or approved trade invoices).");
+  if (order.refundStatus === "full") return fail(409, "refunded", "This order has been fully refunded. Do not send it.");
+  return null;
+}
+
 export async function startPacking(db: Exec, actor: Actor, reference: string): Promise<{ ok: true } | Failure> {
   return db.transaction(async (tx) => {
     const order = await lockOrder(tx, reference);
     if (!order) return fail(404, "not_found", "No order with that number.");
-    if (!PAID_FOR_DISPATCH.includes(order.paymentStatus)) return fail(409, "not_paid", "Pack orders only after payment (or an approved trade invoice).");
+    const blocked = fulfilmentBlocker(order);
+    if (blocked) return blocked;
     if (order.fulfilmentStatus !== "unfulfilled") return fail(409, "wrong_state", `This order is already ${order.fulfilmentStatus}.`);
     await tx.update(orders).set({ fulfilmentStatus: "packing" }).where(eq(orders.id, order.id));
     await audit(tx, { actor, action: "order.packing", entityType: "order", entityId: order.reference });
@@ -113,7 +122,8 @@ export async function dispatchOrder(
     return await db.transaction(async (tx) => {
       const order = await lockOrder(tx, reference);
       if (!order) throw new Abort(fail(404, "not_found", "No order with that number."));
-      if (!PAID_FOR_DISPATCH.includes(order.paymentStatus)) throw new Abort(fail(409, "not_paid", "Dispatch only paid orders (or approved trade invoices)."));
+      const blocked = fulfilmentBlocker(order);
+      if (blocked) throw new Abort(blocked);
       if (!["unfulfilled", "packing"].includes(order.fulfilmentStatus)) throw new Abort(fail(409, "wrong_state", `This order is already ${order.fulfilmentStatus}.`));
       if (order.fulfilmentSource !== "dispatch") throw new Abort(fail(409, "not_dispatched_by_us", "This sale was not fulfilled from our dispatch."));
       const plan = await packingPlan(tx, order, now, true);
@@ -240,6 +250,8 @@ export async function resolveReview(db: Exec, actor: Actor, reference: string, i
       const order = await lockOrder(tx, reference);
       if (!order) throw new Abort(fail(404, "not_found", "No order with that number."));
       if (order.paymentStatus !== "late_capture_review") throw new Abort(fail(409, "wrong_state", "This order is not waiting for review."));
+      if (order.fulfilmentStatus === "cancelled") throw new Abort(fail(409, "cancelled", "This order was cancelled before it was paid. Refund the payment instead."));
+      if (order.refundStatus !== "none") throw new Abort(fail(409, "refunded", "This order already has a refund. Keeping it is not possible here."));
       const live = await tx.select().from(reservations).where(and(eq(reservations.orderId, order.id), eq(reservations.status, "live")));
       if (live.length === 0) {
         const lines = await tx.select().from(orderLines).where(eq(orderLines.orderId, order.id));

@@ -17,8 +17,8 @@ export async function GET(request: Request, context: { params: Promise<{ name: s
   if (!auth.ok) return auth.response;
   const name = (await context.params).name;
   if (!(name in REPORTS)) return errorJson(404, "unknown_report", `Reports: ${Object.keys(REPORTS).join(", ")}.`);
-  const full = can(auth.staff.role, "reports.full");
-  if (!full && (name === "cash" || name === "sku")) return errorJson(403, "forbidden", "Your role sees aggregate sales and campaign results only.");
+  const full = can(auth.staff, "reports.full");
+  if (!full && (name === "cash" || name === "sku" || name === "pnl")) return errorJson(403, "forbidden", "Your role sees aggregate sales and campaign results only.");
   const params = new URL(request.url).searchParams;
   const filters = readFilters(params);
   if (typeof filters === "string") return errorJson(400, "invalid_fields", filters);

@@ -2,11 +2,25 @@
  * Staff sign-in with a password and a required authenticator-app code (MFA).
  * Roles are read from the database on every request, never from the client.
  */
-import { and, asc, eq, gt, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, ne } from "drizzle-orm";
 import { audit } from "../audit";
 import type { Db } from "../db";
-import { staffSessions, staffUsers } from "../db/schema";
-import type { StaffRole } from "../roles";
+import { locations, rolePermissions, roles, staffLocations, staffSessions, staffUsers } from "../db/schema";
+import {
+  ALL_PERMISSIONS,
+  can,
+  isPermission,
+  isSuperAdmin,
+  LEGACY_ROLE_KEY,
+  legacyRoleFor,
+  STAFF_ROLES,
+  SUPER_ADMIN,
+  ADMIN,
+  type LocationScope,
+  type Permission,
+  type RoleKey,
+  type StaffRole,
+} from "../roles";
 import {
   DUMMY_PASSWORD_HASH,
   decryptSecret,
@@ -25,32 +39,84 @@ export const PENDING_MFA_MINUTES = 10;
 export const MAX_FAILED_LOGINS = 5;
 export const LOCK_MINUTES = 15;
 
-export type StaffIdentity = { id: string; email: string; name: string; role: StaffRole };
+/**
+ * A signed-in staff member as the server sees them: their role, the
+ * permissions that role has right now, and the locations they may use.
+ */
+export type StaffIdentity = {
+  id: string;
+  email: string;
+  name: string;
+  /** Legacy role, null for roles added in this release. Use `roleKey` and `permissions`. */
+  role: StaffRole | null;
+  roleKey: RoleKey;
+  roleName: string;
+  permissions: Permission[];
+  locationScope: LocationScope;
+  /** Locations assigned to this person. With scope "all" they may use every location. */
+  locationIds: string[];
+};
 
 type Failure = { ok: false; status: number; code: string; message: string };
 const fail = (status: number, code: string, message: string): Failure => ({ ok: false, status, code, message });
 
 const normaliseEmail = (email: string) => email.trim().toLowerCase();
 
+/** A role key, or a legacy role name, to the role key. */
+export function resolveRoleKey(value: unknown): RoleKey | null {
+  if (typeof value !== "string" || !value) return null;
+  return (STAFF_ROLES as readonly string[]).includes(value) ? LEGACY_ROLE_KEY[value as StaffRole] : value;
+}
+
+type Exec = Pick<Db, "select">;
+
+/** Load what a staff member may do, from the database. */
+export async function staffIdentity(db: Exec, user: Pick<typeof staffUsers.$inferSelect, "id" | "email" | "name" | "role" | "roleKey">): Promise<StaffIdentity> {
+  const roleKey = user.roleKey ?? (user.role ? LEGACY_ROLE_KEY[user.role] : "auditor");
+  const [role] = await db.select().from(roles).where(eq(roles.key, roleKey));
+  const granted = roleKey === SUPER_ADMIN ? ALL_PERMISSIONS : (await db.select({ permission: rolePermissions.permission }).from(rolePermissions).where(eq(rolePermissions.roleKey, roleKey))).map((row) => row.permission).filter(isPermission);
+  const assigned = await db
+    .select({ id: staffLocations.locationId })
+    .from(staffLocations)
+    .innerJoin(locations, eq(locations.id, staffLocations.locationId))
+    .where(and(eq(staffLocations.staffId, user.id), eq(locations.active, true)));
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    roleKey,
+    roleName: role?.name ?? roleKey,
+    // An archived role keeps nothing.
+    permissions: role && !role.archivedAt ? granted : [],
+    locationScope: role?.locationScope === "assigned" ? "assigned" : "all",
+    locationIds: assigned.map((row) => row.id),
+  };
+}
+
 export async function createStaff(
   db: Db,
-  input: { email: string; name: string; role: StaffRole; password: string; temporary?: boolean },
-  actor: { id: string; role: StaffRole } | null,
+  input: { email: string; name: string; role: StaffRole | RoleKey; password: string; temporary?: boolean; phone?: string | null; locationIds?: string[] },
+  actor: StaffIdentity | { id: string; role: StaffRole } | null,
 ): Promise<StaffIdentity> {
+  const roleKey = resolveRoleKey(input.role)!;
   const passwordHash = await hashPassword(input.password);
   return db.transaction(async (tx) => {
     const [row] = await tx
       .insert(staffUsers)
-      .values({ email: normaliseEmail(input.email), name: input.name.trim(), role: input.role, passwordHash, passwordResetRequired: input.temporary ?? false })
-      .returning({ id: staffUsers.id, email: staffUsers.email, name: staffUsers.name, role: staffUsers.role });
+      .values({ email: normaliseEmail(input.email), name: input.name.trim(), role: legacyRoleFor(roleKey), roleKey, phone: input.phone ?? null, passwordHash, passwordResetRequired: input.temporary ?? false })
+      .returning();
+    for (const locationId of input.locationIds ?? []) {
+      await tx.insert(staffLocations).values({ staffId: row.id, locationId, assignedBy: actor?.id ?? null });
+    }
     await audit(tx, {
       actor,
       action: "staff.created",
       entityType: "staff_user",
       entityId: row.id,
-      after: { email: row.email, role: row.role },
+      after: { email: row.email, roleKey, locationIds: input.locationIds ?? [] },
     });
-    return row;
+    return staffIdentity(tx, row);
   });
 }
 
@@ -194,7 +260,7 @@ export async function verifyMfa(
       entityId: user.id,
     });
   });
-  return { ok: true, staff: { id: user.id, email: user.email, name: user.name, role: user.role } };
+  return { ok: true, staff: await staffIdentity(db, user) };
 }
 
 export async function signOut(db: Db, token: string, now = new Date()): Promise<void> {
@@ -204,11 +270,16 @@ export async function signOut(db: Db, token: string, now = new Date()): Promise<
   await audit(db, { actor: current.user, action: "staff.signed_out", entityType: "staff_user", entityId: current.user.id });
 }
 
-/** A fully signed-in staff member (password and MFA) with one of the allowed roles. */
+/**
+ * A fully signed-in staff member (password and MFA) allowed to do this:
+ * - a permission: their role must have it now (read from the database);
+ * - "any": any signed-in staff member;
+ * - a list of legacy roles (older callers and tests).
+ */
 export async function authorise(
   db: Db,
   token: string | null | undefined,
-  allowed: readonly StaffRole[],
+  allowed: Permission | "any" | readonly StaffRole[],
   now = new Date(),
 ): Promise<{ ok: true; staff: StaffIdentity } | Failure> {
   const current = await readSession(db, token, now);
@@ -216,10 +287,11 @@ export async function authorise(
   if (!current.session.mfaVerified) return fail(401, "mfa_required", "Enter your authenticator code to finish signing in.");
   const { user } = current;
   if (user.passwordResetRequired) return fail(403, "password_change_required", "Choose a new password to finish setting up your account.");
-  if (!allowed.includes(user.role)) {
-    return fail(403, "forbidden", "Your role does not include this action.");
-  }
-  return { ok: true, staff: { id: user.id, email: user.email, name: user.name, role: user.role } };
+  const staff = await staffIdentity(db, user);
+  const permitted =
+    allowed === "any" ? true : typeof allowed === "string" ? can(staff, allowed) : (STAFF_ROLES as readonly string[]).every((role) => allowed.includes(role as StaffRole)) || (user.role != null && allowed.includes(user.role));
+  if (!permitted) return fail(403, "forbidden", "Your role does not include this action.");
+  return { ok: true, staff };
 }
 
 /**
@@ -256,11 +328,15 @@ export async function changePassword(
 
 export async function listStaff(db: Db) {
   const rows = await db.select().from(staffUsers).orderBy(asc(staffUsers.name));
+  const assigned = await db.select().from(staffLocations);
   return rows.map((row) => ({
     id: row.id,
     email: row.email,
     name: row.name,
     role: row.role,
+    roleKey: row.roleKey ?? (row.role ? LEGACY_ROLE_KEY[row.role] : null),
+    phone: row.phone,
+    locationIds: assigned.filter((item) => item.staffId === row.id).map((item) => item.locationId),
     mfaEnabled: row.totpEnabledAt != null,
     passwordResetRequired: row.passwordResetRequired,
     disabled: row.disabledAt != null,
@@ -270,29 +346,67 @@ export async function listStaff(db: Db) {
 }
 
 async function activeOwners(db: Db) {
-  return db.select({ id: staffUsers.id }).from(staffUsers).where(and(eq(staffUsers.role, "owner"), isNull(staffUsers.disabledAt)));
+  return db.select({ id: staffUsers.id }).from(staffUsers).where(and(eq(staffUsers.roleKey, SUPER_ADMIN), isNull(staffUsers.disabledAt)));
 }
 
-/** Owner changes a team member: role, disable/enable, or a fresh temporary password and authenticator. */
+/**
+ * May `actor` give `roleKey` to someone (who now holds `currentKey`)?
+ * Only a Super Admin grants or removes Super Admin or Admin. Nobody else
+ * may hand out a role with a permission they lack themselves.
+ */
+export async function checkRoleGrant(db: Exec, actor: StaffIdentity, roleKey: RoleKey, currentKey: RoleKey | null): Promise<Failure | null> {
+  const [role] = await db.select().from(roles).where(eq(roles.key, roleKey));
+  if (!role || role.archivedAt) return fail(400, "unknown_role", "Choose one of the current roles.");
+  if (isSuperAdmin(actor)) return null;
+  if ([roleKey, currentKey].some((key) => key === SUPER_ADMIN || key === ADMIN)) {
+    return fail(403, "super_admin_required", "Only a Super Admin grants or removes Super Admin or Admin access.");
+  }
+  const granted = (await db.select({ permission: rolePermissions.permission }).from(rolePermissions).where(eq(rolePermissions.roleKey, roleKey))).map((row) => row.permission);
+  const beyond = granted.filter((permission) => !actor.permissions.includes(permission as Permission));
+  if (beyond.length) return fail(403, "permission_escalation", `That role can do things you cannot (${beyond.join(", ")}). Ask a Super Admin.`);
+  return null;
+}
+
+/** Changes a team member: role, assigned locations, disable/enable, or a fresh temporary password and authenticator. */
 export async function updateStaff(
   db: Db,
   actor: StaffIdentity,
   staffId: string,
-  change: { role?: StaffRole; disabled?: boolean; resetAccess?: boolean },
+  change: { role?: StaffRole | RoleKey; disabled?: boolean; resetAccess?: boolean; locationIds?: string[]; phone?: string | null },
   now = new Date(),
 ): Promise<{ ok: true; temporaryPassword?: string } | Failure> {
   const [user] = await db.select().from(staffUsers).where(eq(staffUsers.id, staffId)).limit(1);
   if (!user) return fail(404, "not_found", "No such team member.");
-  const losingOwner = user.role === "owner" && ((change.role && change.role !== "owner") || change.disabled === true);
-  if (losingOwner && (await activeOwners(db)).filter((row) => row.id !== user.id).length === 0) {
-    return fail(409, "last_owner", "Keep at least one active owner.");
+  const currentKey = user.roleKey ?? (user.role ? LEGACY_ROLE_KEY[user.role] : null);
+  const nextKey = change.role !== undefined ? resolveRoleKey(change.role) : null;
+  if (change.role !== undefined && !nextKey) return fail(400, "unknown_role", "Choose one of the current roles.");
+  const roleChanges = nextKey != null && nextKey !== currentKey;
+  if (user.id === actor.id && (change.disabled || roleChanges)) {
+    return fail(409, "self_change", "Ask another Super Admin to change your own role or access.");
   }
-  if (user.id === actor.id && (change.disabled || (change.role && change.role !== user.role))) {
-    return fail(409, "self_change", "Ask another owner to change your own role or access.");
+  // Admins may not manage Super Admins or other Admins at all.
+  if (!isSuperAdmin(actor) && (currentKey === SUPER_ADMIN || currentKey === ADMIN) && user.id !== actor.id) {
+    return fail(403, "super_admin_required", "Only a Super Admin changes a Super Admin's or Admin's access.");
+  }
+  if (roleChanges) {
+    const refused = await checkRoleGrant(db, actor, nextKey, currentKey);
+    if (refused) return refused;
+  }
+  const losingOwner = currentKey === SUPER_ADMIN && (roleChanges || change.disabled === true);
+  if (losingOwner && (await activeOwners(db)).filter((row) => row.id !== user.id).length === 0) {
+    return fail(409, "last_owner", "Keep at least one active Super Admin (owner).");
+  }
+  if (change.locationIds) {
+    const found = change.locationIds.length ? await db.select({ id: locations.id }).from(locations).where(inArray(locations.id, change.locationIds)) : [];
+    if (found.length !== new Set(change.locationIds).size) return fail(400, "unknown_location", "One of those locations does not exist.");
   }
   let temporaryPassword: string | undefined;
   const next: Partial<typeof staffUsers.$inferInsert> = {};
-  if (change.role) next.role = change.role;
+  if (roleChanges) {
+    next.roleKey = nextKey;
+    next.role = legacyRoleFor(nextKey);
+  }
+  if (change.phone !== undefined) next.phone = change.phone;
   if (change.disabled !== undefined) next.disabledAt = change.disabled ? now : null;
   if (change.resetAccess) {
     temporaryPassword = newToken().slice(0, 16);
@@ -304,10 +418,15 @@ export async function updateStaff(
     next.failedLogins = 0;
     next.lockedUntil = null;
   }
-  if (Object.keys(next).length === 0) return fail(400, "invalid_fields", "Nothing to change.");
+  if (Object.keys(next).length === 0 && !change.locationIds) return fail(400, "invalid_fields", "Nothing to change.");
+  const beforeLocations = (await db.select({ id: staffLocations.locationId }).from(staffLocations).where(eq(staffLocations.staffId, user.id))).map((row) => row.id);
   await db.transaction(async (tx) => {
-    await tx.update(staffUsers).set(next).where(eq(staffUsers.id, user.id));
-    if (change.disabled || change.resetAccess || change.role) {
+    if (Object.keys(next).length) await tx.update(staffUsers).set(next).where(eq(staffUsers.id, user.id));
+    if (change.locationIds) {
+      await tx.delete(staffLocations).where(eq(staffLocations.staffId, user.id));
+      for (const locationId of new Set(change.locationIds)) await tx.insert(staffLocations).values({ staffId: user.id, locationId, assignedBy: actor.id, assignedAt: now });
+    }
+    if (change.disabled || change.resetAccess || roleChanges) {
       await tx.update(staffSessions).set({ revokedAt: now }).where(and(eq(staffSessions.staffId, user.id), isNull(staffSessions.revokedAt)));
     }
     await audit(tx, {
@@ -315,8 +434,8 @@ export async function updateStaff(
       action: "staff.updated",
       entityType: "staff_user",
       entityId: user.id,
-      before: { role: user.role, disabled: user.disabledAt != null },
-      after: { role: change.role ?? user.role, disabled: change.disabled ?? user.disabledAt != null, accessReset: change.resetAccess ?? false },
+      before: { roleKey: currentKey, disabled: user.disabledAt != null, locationIds: beforeLocations },
+      after: { roleKey: roleChanges ? nextKey : currentKey, disabled: change.disabled ?? user.disabledAt != null, accessReset: change.resetAccess ?? false, locationIds: change.locationIds ?? beforeLocations },
     });
   });
   return { ok: true, temporaryPassword };

@@ -8,11 +8,11 @@ import { listDiscrepancies, openDiscrepancy } from "@/lib/store/finance";
 export async function GET(request: Request) {
   const auth = await requireStaff(request, "finance.manage");
   if (!auth.ok) return auth.response;
-  // Who can be assigned: active owner and finance accounts.
+  // Who can be assigned: active owners, admins and finance staff.
   const people = await auth.db
     .select({ id: staffUsers.id, name: staffUsers.name })
     .from(staffUsers)
-    .where(and(inArray(staffUsers.role, ["owner", "finance"]), isNull(staffUsers.disabledAt)));
+    .where(and(inArray(staffUsers.roleKey, ["super_admin", "admin", "accountant"]), isNull(staffUsers.disabledAt)));
   return Response.json({ discrepancies: await listDiscrepancies(auth.db), people }, { headers: { "cache-control": "no-store" } });
 }
 

@@ -13,6 +13,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "staff:create": "tsx scripts/create-staff.ts",
+    "catalogue:launch-plan": "tsx scripts/apply-launch-plan.ts",
     "db:seed": "tsx scripts/seed.ts",
     "db:backup": "tsx scripts/backup.ts",
     "db:restore": "tsx scripts/restore.ts",

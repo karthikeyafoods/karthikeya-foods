@@ -87,10 +87,12 @@ export type Health = {
   status: "ok" | "attention" | "down";
   checks: {
     migrations: { expected: number; applied: number; state: "current" | "behind" | "ahead" };
-    jobs: { overdue: number; failed: number; oldestDueAt: string | null };
+    jobs: { overdue: number; failed: number; stuck: number; oldestDueAt: string | null };
     reconciliation: { unsettledOlderThan3Days: number; unmatchedDeposits: number; openDiscrepancies: number };
     /** "resend" when customer email is sent; "not_configured" when it is only recorded. */
     email: "resend" | "not_configured";
+    /** "razorpay" (live or test keys), "test_gateway" (development) or "not_configured" (checkout refuses orders). */
+    payments: "razorpay" | "test_gateway" | "not_configured";
   };
   problems: string[];
 };
@@ -110,6 +112,7 @@ export async function health(db: Db, now = new Date()): Promise<Health> {
       select
         count(*) filter (where status = 'queued' and run_at < ${overdueBefore}::timestamptz)::int as overdue,
         count(*) filter (where status = 'failed')::int as failed,
+        count(*) filter (where status = 'running' and locked_until < ${now.toISOString()}::timestamptz)::int as stuck,
         min(run_at) filter (where status = 'queued' and run_at < ${overdueBefore}::timestamptz) as oldest
       from jobs`),
   );
@@ -129,6 +132,7 @@ export async function health(db: Db, now = new Date()): Promise<Health> {
     jobs: {
       overdue: Number(jobRow.overdue),
       failed: Number(jobRow.failed),
+      stuck: Number(jobRow.stuck),
       oldestDueAt: jobRow.oldest ? new Date(jobRow.oldest as string).toISOString() : null,
     },
     reconciliation: {
@@ -137,6 +141,7 @@ export async function health(db: Db, now = new Date()): Promise<Health> {
       openDiscrepancies: Number(recon.discrepancies),
     },
     email: env().email ? "resend" : "not_configured",
+    payments: env().razorpay ? "razorpay" : env().appEnv === "development" || env().appEnv === "test" ? "test_gateway" : "not_configured",
   };
   const problems: string[] = [];
   if (migrationState === "behind") problems.push(`Database is ${expected - applied} migration(s) behind this release: run npm run db:migrate.`);
@@ -145,6 +150,8 @@ export async function health(db: Db, now = new Date()): Promise<Health> {
   if (checks.email === "not_configured" && (env().appEnv === "staging" || env().appEnv === "production")) {
     problems.push("Email is not set up (RESEND_API_KEY, EMAIL_FROM): customer codes and order emails are recorded but not sent.");
   }
+  if (checks.jobs.stuck) problems.push(`${checks.jobs.stuck} job(s) stopped mid-run; they are retried automatically on the next scheduler call.`);
+  if (checks.payments === "not_configured") problems.push("Online payment is not set up (RAZORPAY_*): checkout refuses new orders.");
   if (checks.jobs.failed) problems.push(`${checks.jobs.failed} job(s) failed after every retry.`);
   if (checks.reconciliation.unsettledOlderThan3Days) problems.push(`${checks.reconciliation.unsettledOlderThan3Days} gateway capture(s) or refund(s) not in a payout after 3 days.`);
   if (checks.reconciliation.unmatchedDeposits) problems.push(`${checks.reconciliation.unmatchedDeposits} bank deposit(s) not matched to a payout.`);

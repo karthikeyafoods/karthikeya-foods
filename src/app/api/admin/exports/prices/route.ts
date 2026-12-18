@@ -1,6 +1,7 @@
 import { audit } from "@/lib/audit";
 import { requireStaff } from "@/lib/auth/request";
 import { priceExportRows } from "@/lib/catalogue-store";
+import { csvCell } from "@/lib/csv";
 
 const COLUMNS = [
   "sku",
@@ -16,12 +17,6 @@ const COLUMNS = [
   "draftSellingPricePaise",
   "draftTradeRatePaise",
 ] as const;
-
-function csvCell(value: unknown): string {
-  if (value == null) return "";
-  const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
 
 /** Owner and finance only: live and draft prices including trade rates. Every export is audited. */
 export async function GET(request: Request) {

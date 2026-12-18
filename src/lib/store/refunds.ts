@@ -6,14 +6,18 @@
  * through the payment provider; the ledger records it when the provider
  * confirms it.
  */
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, isNull, lt, ne, or } from "drizzle-orm";
 import { audit } from "../audit";
 import type { Actor } from "../catalogue-store";
 import type { Db } from "../db";
 import { financeEvents, orders, refunds } from "../db/schema";
 import { Abort, fail, isUniqueViolation, istDate, type Exec, type Failure } from "./common";
 import { gateway, GatewayError } from "./gateway";
+import { releaseReservations } from "./inventory";
 import { queueMessage } from "./jobs";
+
+/** How long one request may hold a refund while sending it before another may try (after checking the provider). */
+export const REFUND_CLAIM_MS = 5 * 60_000;
 import { formatInr } from "../money";
 
 type RefundRow = typeof refunds.$inferSelect;
@@ -96,7 +100,7 @@ async function submit(db: Db, refund: RefundRow, paymentId: string, now: Date): 
     });
   } catch (error) {
     if (!(error instanceof GatewayError)) throw error;
-    return fail(502, "gateway_unavailable", "The payment provider could not be reached. Nothing was sent twice; retry with the same operation id.");
+    return fail(502, "gateway_unavailable", "The payment provider could not be reached. Nothing was sent twice. Try again in a few minutes with the same operation id: we check with the provider first.");
   }
 }
 
@@ -151,6 +155,13 @@ export async function createRefund(
           .values({ operationId, orderId: order.id, ...wanted, reason, approvedBy: actor.id, createdAt: now })
           .returning();
         await updateRefundStatus(tx, order.id);
+        // A fully refunded order that has not left is cancelled, and its held stock goes back on sale.
+        const [after] = await tx.select().from(orders).where(eq(orders.id, order.id));
+        if (after.refundStatus === "full" && ["unfulfilled", "packing"].includes(after.fulfilmentStatus)) {
+          await releaseReservations(tx, order.id);
+          await tx.update(orders).set({ fulfilmentStatus: "cancelled", holdExpiresAt: null }).where(eq(orders.id, order.id));
+          await audit(tx, { actor, action: "order.cancelled", entityType: "order", entityId: order.reference, reason: `Fully refunded: ${reason}` });
+        }
         await audit(tx, { actor, action: "refund.approved", entityType: "order", entityId: order.reference, reason, after: { operationId, ...wanted } });
         return created;
       });
@@ -162,10 +173,22 @@ export async function createRefund(
   }
 
   if (row.state === "requested") {
-    const [order] = await db.select().from(orders).where(eq(orders.id, row.orderId));
-    const submitted = await submit(db, row, order.providerPaymentId!, now);
-    if ("ok" in submitted) return submitted;
-    row = submitted;
+    // Only one request sends a refund to the provider. Another arriving while
+    // it is in flight gets the refund back as "requested" and sends nothing.
+    const [claimed] = await db
+      .update(refunds)
+      .set({ submitClaimedAt: now })
+      .where(and(eq(refunds.id, row.id), eq(refunds.state, "requested"), or(isNull(refunds.submitClaimedAt), lt(refunds.submitClaimedAt, new Date(now.getTime() - REFUND_CLAIM_MS)))))
+      .returning();
+    if (claimed) {
+      const [order] = await db.select().from(orders).where(eq(orders.id, row.orderId));
+      const submitted = await submit(db, claimed, order.providerPaymentId!, now);
+      if ("ok" in submitted) return submitted;
+      row = submitted;
+    } else {
+      [row] = await db.select().from(refunds).where(eq(refunds.id, row.id));
+      replayed = true;
+    }
   }
   return { ok: true, status: replayed ? 200 : 201, replayed, refund: publicRefund(row) };
 }

@@ -24,6 +24,17 @@ milestone, and what the owner still has to supply or decide. Items marked
 | Training | [staff-guide.md](staff-guide.md). A walk-through session with each role is still `[OWNER]` to schedule | Guide done |
 | Support contact | Developer: `[DEVELOPER NAME, EMAIL, PHONE]`. Hours and response times: `[OWNER + DEVELOPER TO AGREE]` | `[OWNER]` |
 
+### Business-suite additions (branch `feature/production-ready-business-suite`, not yet merged)
+
+| Deliverable | Where | State |
+|---|---|---|
+| Admin, till, roles, inventory/production guides | [ADMIN_USER_GUIDE.md](../ADMIN_USER_GUIDE.md), [POS_USER_GUIDE.md](../POS_USER_GUIDE.md), [ROLES_AND_PERMISSIONS.md](../ROLES_AND_PERMISSIONS.md), [INVENTORY_AND_PRODUCTION_GUIDE.md](../INVENTORY_AND_PRODUCTION_GUIDE.md) | Written |
+| Migrations 0005–0010 | [DATABASE_MIGRATION_GUIDE.md](../DATABASE_MIGRATION_GUIDE.md) | Additive; drill passed on the embedded database; PostgreSQL run in CI after push |
+| AWS deployment | [AWS_DEPLOYMENT_GUIDE.md](../AWS_DEPLOYMENT_GUIDE.md), `.github/workflows/deploy-aws.yml` | Prepared, not deployed; `[OWNER]` chooses the hosting option |
+| Test evidence | [TEST_REPORT.md](../TEST_REPORT.md) | 203 tests pass; browser checks at three widths |
+| Owner inputs and go-live list | [OWNER_INPUTS_REQUIRED.md](../OWNER_INPUTS_REQUIRED.md), [PRODUCTION_READINESS_CHECKLIST.md](../PRODUCTION_READINESS_CHECKLIST.md) | `[OWNER]` |
+| Audit log screen | Staff → Audit log | Built |
+
 ## Acceptance evidence
 
 `npm test` runs the automated evidence (in-memory PostgreSQL). CI runs it on

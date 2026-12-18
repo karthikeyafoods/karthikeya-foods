@@ -9,6 +9,7 @@ import { Pool } from "pg";
 import { sql } from "drizzle-orm";
 import { env } from "../env";
 import * as schema from "./schema";
+import { pgSsl } from "./tls";
 
 /**
  * Both drivers expose the same Drizzle query API, so the app is typed against
@@ -45,7 +46,7 @@ export function openDatabase(databaseUrl: string): Handle {
       pglite: client,
     };
   }
-  const pool = new Pool({ connectionString: databaseUrl, max: 10 });
+  const pool = new Pool({ connectionString: databaseUrl, max: 10, ssl: pgSsl(databaseUrl) });
   const db = drizzlePg(pool, { schema });
   return {
     db,

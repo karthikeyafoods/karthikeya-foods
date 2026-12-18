@@ -27,6 +27,7 @@ export const REPORTS = {
   sales: "Sales, margin and contribution",
   sku: "Sales and margin by SKU",
   cash: "Cash, payouts and open invoices",
+  pnl: "Profit and loss (management view)",
   growth: "Customers and campaigns",
 } as const;
 export type ReportName = keyof typeof REPORTS;
@@ -227,6 +228,7 @@ const SALES_BASIS =
 
 export async function buildReport(db: Exec, name: ReportName, filters: ReportFilters, now = new Date()) {
   if (name === "cash") return cashReport(db, filters, now);
+  if (name === "pnl") return profitAndLoss(db, filters, now);
   const facts = await salesRecords(db);
   const scoped = facts.records.filter((record) => inPeriod(record.date, filters) && matches(record, filters));
   const records = filters.sku ? scoped.filter((record) => record.sku === filters.sku) : scoped;
@@ -343,10 +345,59 @@ async function cashReport(db: Exec, filters: ReportFilters, now: Date) {
       unmatchedDepositsPaise: unmatched.reduce((acc, event) => acc + event.amountPaise, 0),
       marketingSpendPaise: -sum(period, "marketing_spend"),
       otherExpensesPaise: -sum(period, "expense"),
+      supplierPaymentsPaise: -sum(period, "supplier_payment"),
     },
     records: period
       .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate) || a.id - b.id)
       .map((event) => ({ date: event.effectiveDate, kind: event.kind, reference: event.reference, amountPaise: event.amountPaise, payout: event.payoutReference, memo: event.memo, reversalOf: event.reversalOf })),
+  };
+}
+
+/**
+ * Management profit and loss for the period: recognised sales less product
+ * cost, order costs, marketing and expenses. Income is counted once, from
+ * the sales recognition rules; ledger collections and supplier payments are
+ * cash, not income or expense, so they are left out here. Purchased
+ * materials reach this report only through product unit costs.
+ */
+async function profitAndLoss(db: Exec, filters: ReportFilters, now: Date) {
+  const unfiltered = { ...filters, channel: null, sku: null, campaign: null };
+  const facts = await salesRecords(db);
+  const records = facts.records.filter((record) => inPeriod(record.date, unfiltered));
+  const paid = facts.paid.filter((row) => inPeriod(row.date, unfiltered));
+  const gaps = facts.gaps.filter((gap) => inPeriod(gap.date, unfiltered)).map((gap) => gap.text);
+  const sales = totals(records, paid, null);
+  const period = facts.ledger.filter((event) => inPeriod(event.effectiveDate, unfiltered));
+  const marketing = -period.filter((event) => event.kind === "marketing_spend").reduce((sum, event) => sum + event.amountPaise, 0);
+  const expenses: Record<string, number> = {};
+  for (const event of period.filter((row) => row.kind === "expense")) expenses[event.category ?? "other"] = (expenses[event.category ?? "other"] ?? 0) - event.amountPaise;
+  const expenseTotal = Object.values(expenses).reduce((sum, value) => sum + value, 0);
+  const contribution = sales.contributionBeforeMarketingPaise ?? 0;
+  const missingFeeds: string[] = [];
+  if (expenseTotal === 0) missingFeeds.push("No expenses are recorded for this period; the result is before overheads.");
+  return {
+    name: "pnl" as const,
+    title: REPORTS.pnl,
+    filters: unfiltered,
+    period: { from: filters.from, to: filters.to, timeZone: "Asia/Kolkata" },
+    basis: `${SALES_BASIS} Expenses and marketing by their entry date. Supplier payments and collections are cash movements and are not counted again here. This is a management view, not a statutory statement; channel, SKU and campaign filters do not apply.`,
+    freshness: await freshness(db, now, facts),
+    coverage: { costsComplete: gaps.length === 0, gaps, missingFeeds },
+    values: {
+      netMerchandiseSalesPaise: sales.netMerchandiseSalesPaise,
+      productCostPaise: sales.productCostPaise,
+      grossMarginPaise: sales.grossMarginPaise,
+      shippingRevenuePaise: sales.shippingRevenuePaise,
+      courierCostPaise: sales.courierCostPaise,
+      packagingCostPaise: sales.packagingCostPaise,
+      gatewayFeesPaise: sales.gatewayFeesPaise,
+      contributionBeforeMarketingPaise: contribution,
+      marketingSpendPaise: marketing,
+      expensesByCategory: expenses,
+      expensesPaise: expenseTotal,
+      operatingResultPaise: contribution - marketing - expenseTotal,
+    },
+    records: Object.entries(expenses).map(([category, amountPaise]) => ({ category, amountPaise })),
   };
 }
 

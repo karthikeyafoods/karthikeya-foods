@@ -12,7 +12,7 @@
  *   owner is told, never silently cancelled.
  * - "Authorized" (not yet captured) counts as pending.
  */
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { coupons, financeEvents, orderLines, orders, paymentEvents } from "../db/schema";
 import { env } from "../env";
@@ -21,6 +21,7 @@ import { gateway, GatewayError, type GatewayPayment, type PaymentGateway } from 
 import { extendReservations, liveReservations, releaseReservations, reserveForOrder } from "./inventory";
 import { alertOwners, queueMessage } from "./jobs";
 import type { OrderRow } from "./orders";
+import { discountGiven } from "./quote";
 import { applyProviderRefund } from "./refunds";
 import { formatInr } from "../money";
 
@@ -49,6 +50,24 @@ function checkoutParams(order: OrderRow, gw: PaymentGateway): CheckoutParams {
 async function lockOrder(tx: Exec, where: ReturnType<typeof eq>): Promise<OrderRow | null> {
   const [row] = await tx.select().from(orders).where(where).for("update");
   return row ?? null;
+}
+
+/**
+ * An expired order's offer code is counted again only if it may still be
+ * used: active, approved, in date, under its use limit and within its budget.
+ * Returns why not, or null after counting the use. Locks the coupon row.
+ */
+async function reclaimCoupon(tx: Exec, order: OrderRow, now: Date): Promise<string | null> {
+  if (!order.couponCode) return null;
+  const [row] = await tx.select().from(coupons).where(eq(coupons.code, order.couponCode)).for("update");
+  const ended = `The offer code ${order.couponCode} on this order`;
+  if (!row) return `${ended} no longer exists.`;
+  if (!row.active || !row.approvedAt || row.channel !== "website" || now < row.startsAt) return `${ended} is no longer active.`;
+  if (now >= row.endsAt) return `${ended} has ended.`;
+  if (row.maxUses != null && row.usedCount >= row.maxUses) return `${ended} has been fully used.`;
+  if (row.budgetPaise != null && (await discountGiven(tx, row.code)) + order.discountPaise > row.budgetPaise) return `${ended} has reached its budget.`;
+  await tx.update(coupons).set({ usedCount: sql`${coupons.usedCount} + 1` }).where(eq(coupons.code, row.code));
+  return null;
 }
 
 // ---------------------------------------------------------------- capture
@@ -81,7 +100,10 @@ export async function applyCapture(tx: Exec, providerOrderId: string, payment: P
   }
 
   let review: string | null = null;
-  if (payment.currency !== "INR" || payment.amountPaise !== order.grandTotalPaise) {
+  if (order.fulfilmentStatus === "cancelled") {
+    // Never revive a cancelled order: no stock is held and no confirmation is sent.
+    review = "Payment arrived after the order was cancelled. Do not dispatch; refund this payment.";
+  } else if (payment.currency !== "INR" || payment.amountPaise !== order.grandTotalPaise) {
     review = `Payment of ${payment.amountPaise} ${payment.currency} does not match the order total of ${order.grandTotalPaise} INR.`;
   } else {
     const held = await liveReservations(tx, order.id);
@@ -96,6 +118,7 @@ export async function applyCapture(tx: Exec, providerOrderId: string, payment: P
       );
       if (!again.ok) review = "Payment arrived after the stock hold ended and the stock has since been sold.";
       else if (order.couponCode && order.paymentStatus === "expired") {
+        // The customer has paid the discounted price, so the use is counted even past its limit.
         await tx.update(coupons).set({ usedCount: sql`${coupons.usedCount} + 1` }).where(eq(coupons.code, order.couponCode));
       }
     }
@@ -180,16 +203,24 @@ export async function preparePayment(db: Db, order: OrderRow, now = new Date()):
   }
 
   const holdExpiresAt = new Date(now.getTime() + env().holdMinutes * 60_000);
-  const held = await db.transaction(async (tx) => {
+  class CouponEnded extends Error {}
+  let couponMessage = "";
+  const held = await db
+    .transaction(async (tx) => {
     const locked = (await lockOrder(tx, eq(orders.id, order.id)))!;
     if (locked.paymentStatus === "paid" || locked.paymentStatus === "late_capture_review") return "paid" as const;
+    if (locked.fulfilmentStatus !== "unfulfilled") return "not_payable" as const;
     const live = await liveReservations(tx, locked.id);
     if (live.length === 0) {
       const lines = await tx.select().from(orderLines).where(eq(orderLines.orderId, locked.id));
       const again = await reserveForOrder(tx, locked.id, lines.map((line) => ({ variantId: line.variantId!, quantity: line.quantity })), holdExpiresAt, now);
       if (!again.ok) return "sold_out" as const;
       if (locked.couponCode && locked.paymentStatus === "expired") {
-        await tx.update(coupons).set({ usedCount: sql`${coupons.usedCount} + 1` }).where(eq(coupons.code, locked.couponCode));
+        const problem = await reclaimCoupon(tx, locked, now);
+        if (problem) {
+          couponMessage = problem;
+          throw new CouponEnded(); // rolls back the new hold
+        }
       }
     } else {
       await extendReservations(tx, locked.id, holdExpiresAt);
@@ -199,8 +230,16 @@ export async function preparePayment(db: Db, order: OrderRow, now = new Date()):
       .set({ holdExpiresAt, paymentStatus: locked.providerOrderId ? "pending" : "unpaid" })
       .where(eq(orders.id, locked.id));
     return "held" as const;
-  });
+    })
+    .catch((error: unknown) => {
+      if (error instanceof CouponEnded) return "coupon_ended" as const;
+      throw error;
+    });
   if (held === "paid") return { ok: true, checkout: null, status: "paid" };
+  if (held === "not_payable") return fail(409, "not_payable", "This order cannot be paid online.");
+  if (held === "coupon_ended") {
+    return fail(409, "coupon_unavailable", `${couponMessage} Nothing has been charged. Please start a new basket.`);
+  }
   if (held === "sold_out") {
     await db.update(orders).set({ paymentStatus: "expired", holdExpiresAt: null }).where(eq(orders.id, order.id));
     return fail(409, "sold_out", "Sorry, a pack in this order has sold out since it was placed. Nothing has been charged. Please start a new basket.");
@@ -210,11 +249,14 @@ export async function preparePayment(db: Db, order: OrderRow, now = new Date()):
   if (!current.providerOrderId) {
     try {
       const created = await gw.createOrder({ amountPaise: current.grandTotalPaise, receipt: current.reference, notes: { reference: current.reference } });
-      [current] = await db
+      // Two tabs retrying at once may both create a provider order; only the
+      // first is kept, and both customers are sent to that one.
+      const [stored] = await db
         .update(orders)
         .set({ providerOrderId: created.id, paymentProvider: gw.name, paymentStatus: "pending", lastPaymentError: null })
-        .where(eq(orders.id, current.id))
+        .where(and(eq(orders.id, current.id), isNull(orders.providerOrderId)))
         .returning();
+      [current] = stored ? [stored] : await db.select().from(orders).where(eq(orders.id, current.id));
     } catch (error) {
       if (!(error instanceof GatewayError)) throw error;
       await db.update(orders).set({ lastPaymentError: "The payment provider could not be reached." }).where(eq(orders.id, current.id));

@@ -15,7 +15,8 @@ import { availableUnits, setLotState } from "@/lib/store/inventory";
 import { runDueJobs, setNotifier, type Message } from "@/lib/store/jobs";
 import { orderByReference, placeOrder, verifyOrderToken, type PlaceResult } from "@/lib/store/orders";
 import { applyCapture, confirmCheckout, expireHolds, handleWebhook, preparePayment, syncPayment } from "@/lib/store/payments";
-import { buildQuote, publicQuote } from "@/lib/store/quote";
+import { buildQuote, packAvailability, publicQuote } from "@/lib/store/quote";
+import { savePackDetails, saveProductSettings } from "@/lib/catalogue-admin";
 import { createRefund } from "@/lib/store/refunds";
 import { freshDb, SIGNOFF_DAY } from "./helpers";
 import { ADDRESS, CONTACT, FAR_PIN, readyStore, stockLot, TEST_PIN, UNLISTED_PIN } from "./store-fixture";
@@ -108,6 +109,22 @@ describe("quote", () => {
         expect.objectContaining({ sku: "KF-PALLI-100", code: "insufficient_stock", available: 12 }),
       ]);
     }
+  });
+
+  it("refuses a pack or product taken off the website, even from an old basket", async () => {
+    const blocked = async () => {
+      const result = await buildQuote(handle.db, { lines: [{ sku: "KF-PALLI-100", quantity: 1 }], pin: TEST_PIN }, now);
+      return result.ok ? "ok" : (result.details as { blockers: Array<{ code: string }> }).blockers[0].code;
+    };
+    expect(await blocked()).toBe("ok");
+    expect(await savePackDetails(handle.db, owner, "KF-PALLI-100", { availableOnline: false })).toEqual({ ok: true });
+    expect(await blocked()).toBe("not_available");
+    expect((await packAvailability(handle.db, ["KF-PALLI-100"], now)).get("KF-PALLI-100")).toEqual({ sellable: false, available: 0 });
+    expect(await savePackDetails(handle.db, owner, "KF-PALLI-100", { availableOnline: true })).toEqual({ ok: true });
+    expect(await saveProductSettings(handle.db, owner, "palli-karam-podi", { availableOnline: false })).toEqual({ ok: true });
+    expect(await blocked()).toBe("not_available");
+    expect(await saveProductSettings(handle.db, owner, "palli-karam-podi", { availableOnline: true })).toEqual({ ok: true });
+    expect(await blocked()).toBe("ok");
   });
 
   it("applies a dated coupon before working out the tax, and explains one that does not apply", async () => {

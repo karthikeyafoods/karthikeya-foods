@@ -1,29 +1,45 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { ShopView } from "@/components/ShopView";
-import { CATEGORY_LABEL, CATEGORY_ROUTES, categoryFromRoute } from "@/lib/site";
-
-export function generateStaticParams() {
-  return Object.keys(CATEGORY_ROUTES).map((category) => ({ category }));
-}
+import { getPublicCategory } from "@/lib/catalogue-store";
+import { getDb } from "@/lib/db";
 
 export async function generateMetadata({ params }: PageProps<"/shop/[category]">): Promise<Metadata> {
-  const category = categoryFromRoute((await params).category);
-  if (!category) return {};
-  return { title: CATEGORY_LABEL[category].plural, description: CATEGORY_LABEL[category].blurb };
+  await connection();
+  const category = await getPublicCategory(await getDb(), (await params).category);
+  if (!category) return { title: "Category not found" };
+  return { title: category.name, description: category.description ?? `${category.name} from Karthikeya Foods.` };
 }
 
-export default async function CategoryPage({ params, searchParams }: PageProps<"/shop/[category]">) {
-  const category = categoryFromRoute((await params).category);
-  if (!category) notFound();
+/** A category page. Categories (and their URL slugs) are managed in the staff app. */
+export default function CategoryPage({ params, searchParams }: PageProps<"/shop/[category]">) {
   return (
     <div className="page py-12">
-      <h1 className="text-4xl sm:text-5xl">{CATEGORY_LABEL[category].plural}</h1>
-      <p className="mt-3 max-w-2xl text-lg text-ink-soft">{CATEGORY_LABEL[category].blurb}</p>
-      <Suspense fallback={<p className="mt-8 text-ink-soft">Loading products…</p>}>
-        <ShopView category={category} searchParams={searchParams} />
+      <Suspense fallback={<p className="text-ink-soft">Loading products…</p>}>
+        <Category params={params} searchParams={searchParams} />
       </Suspense>
     </div>
+  );
+}
+
+async function Category({ params, searchParams }: Pick<PageProps<"/shop/[category]">, "params" | "searchParams">) {
+  await connection();
+  const category = await getPublicCategory(await getDb(), (await params).category);
+  if (!category) notFound();
+  return (
+    <>
+      <h1 className="text-4xl sm:text-5xl">
+        {category.name}
+        {category.nameTe && (
+          <span lang="te" className="ml-3 text-2xl text-ink-soft">
+            {category.nameTe}
+          </span>
+        )}
+      </h1>
+      {category.description && <p className="mt-3 max-w-2xl text-lg text-ink-soft">{category.description}</p>}
+      <ShopView category={category.slug} searchParams={searchParams} />
+    </>
   );
 }
