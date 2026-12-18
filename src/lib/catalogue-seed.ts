@@ -1,8 +1,8 @@
 /**
- * First-batch catalogue from the sign-off: 12 draft 100 g podis (Palli Karam
- * at ₹139.00 MRP from its label, the rest pending) and the two trial pickles,
+ * Ten launch podis with their printed MRP, two reserve podis and two trial pickles,
  * all as drafts. Prices arrive as draft revisions for the owner to publish.
  */
+import { printedPrices } from "./printed-prices";
 import { catalogue } from "./catalogue";
 import { importCatalogue } from "./catalogue-store";
 import type { Db } from "./db";
@@ -19,8 +19,8 @@ export function firstBatchRows() {
     allergens: item.allergens,
     ingredients: item.ingredients,
     storage: item.storage,
-    mrpPaise: item.mrpPaise,
-    sellingPricePaise: item.sellingPricePaise,
+    mrpPaise: printedPrices.get(item.sku) ?? item.mrpPaise,
+    sellingPricePaise: printedPrices.get(item.sku) ?? item.sellingPricePaise,
     tradeRatePaise: item.tradeRatePaise,
   }));
 }

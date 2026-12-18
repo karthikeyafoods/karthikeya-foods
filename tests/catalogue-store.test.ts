@@ -104,7 +104,7 @@ describe("import and seed", () => {
 describe("prices stay private and pending until published", () => {
   it("records Palli Karam at 13,900 paise MRP as a draft only", async () => {
     const palli = (await staffCatalogue(handle.db, true)).find((row) => row.slug === "palli-karam-podi")!;
-    expect(palli.packs[0].latestPrice).toMatchObject({ revision: 1, mrpPaise: 13_900, sellingPricePaise: null });
+    expect(palli.packs[0].latestPrice).toMatchObject({ revision: 1, mrpPaise: 13_900, sellingPricePaise: 13_900 });
     expect(palli.packs[0].livePrice).toBeNull();
   });
 
