@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FSSAI_LICENCE_NUMBER } from "@/lib/business";
 import { FullLogo } from "./Logo";
 
 const LINKS = [
@@ -30,6 +31,7 @@ export function SiteFooter() {
       </div>
       <div className="page border-t border-line py-6 text-sm text-ink-soft">
         <p>Karthikeya Foods. Andhra podis and pickles. Prices include all taxes.</p>
+        <p className="mt-1">FSSAI Lic. No. {FSSAI_LICENCE_NUMBER}</p>
       </div>
     </footer>
   );
