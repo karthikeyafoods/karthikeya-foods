@@ -196,14 +196,15 @@ export function DeliveryPins() {
                 .filter(Boolean)
                 .map((line) => {
                   const [pin, fee, days, active] = line.split(",").map((cell) => cell.trim());
-                  const feePaise = toPaise(fee ?? "0");
-                  return { pin, feePaise: feePaise ?? 0, etaDays: days ? Number(days) : null, active: active ? active.toLowerCase() !== "no" : true };
+                  const feePaise = toPaise(fee ?? "");
+                  return { pin, feePaise, etaDays: days ? Number(days) : null, active: active ? active.toLowerCase() !== "no" : true };
                 });
               if (!rows.length) return "Add at least one line.";
+              if (rows.some(row => !Number.isSafeInteger(row.feePaise))) return "Enter a confirmed fee for every PIN. Enter 0 only for free delivery.";
               return save(rows, `${rows.length} PINs saved.`);
             }}
           >
-            <Field label="One per line: PIN, fee in rupees, delivery days, active (yes/no)" hint="Example: 500001, 40, 3, yes">
+            <Field label="One per line: PIN, fee in rupees, delivery days, active (yes/no)" hint="Use confirmed courier rates. Enter 0 only for free delivery. Leave unknown days blank.">
               <textarea className="field min-h-28 font-mono text-sm" name="rows" required />
             </Field>
           </StaffForm>

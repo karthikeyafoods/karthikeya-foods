@@ -105,11 +105,13 @@ export const CONTENT_PAGES = {
   delivery: {
     slug: "delivery",
     title: "Delivery",
-    description: "Where and how we deliver.",
+    description: "Delivery across India, subject to PIN code and pack availability.",
     approved: false,
     sections: [
       {
         paragraphs: [
+          "We plan to deliver across India, wherever our courier partners can reach you. Enter your six-digit PIN code on the product page to check availability.",
+          "Your basket shows the confirmed delivery fee before payment. Availability depends on your PIN code and the packs you choose. If your PIN is unavailable, we cannot accept the order yet.",
           "[OWNER] Delivery policy: serviceable areas, delivery fees, dispatch and delivery times, and what happens if a parcel is delayed.",
         ],
       },

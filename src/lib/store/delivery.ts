@@ -54,10 +54,10 @@ export async function savePins(
   rows.forEach((raw, index) => {
     const row = (raw ?? {}) as Record<string, unknown>;
     const pin = typeof row.pin === "string" ? row.pin.trim() : typeof row.pin === "number" ? String(row.pin) : "";
-    const feePaise = row.feePaise ?? 0;
+    const feePaise = row.feePaise;
     const etaDays = row.etaDays ?? null;
     if (!isPin(pin)) problems.push({ row: index + 1, reason: "PIN must be 6 digits." });
-    else if (!Number.isInteger(feePaise) || (feePaise as number) < 0) problems.push({ row: index + 1, reason: "Fee must be whole paise, 0 or more." });
+    else if (!Number.isSafeInteger(feePaise) || (feePaise as number) < 0 || (feePaise as number) > 2147483647) problems.push({ row: index + 1, reason: "Provide the confirmed fee in whole paise. Use 0 only for free delivery." });
     else if (etaDays !== null && (!Number.isInteger(etaDays) || (etaDays as number) < 0)) problems.push({ row: index + 1, reason: "Delivery days must be a whole number." });
     else parsed.push({ pin, feePaise: feePaise as number, etaDays: etaDays as number | null, active: row.active !== false, updatedAt: new Date() });
   });
