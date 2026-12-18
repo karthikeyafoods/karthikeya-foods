@@ -1,8 +1,9 @@
 /**
  * Customer access (sign-off: Accounts, Order tracking).
  *
- * - Guests track an order with its number plus the email or phone used at
- *   checkout. A one-time code goes to that recorded contact; the reply is the
+ * - Guests track an order with its number plus the email used at checkout
+ *   (by email only until an SMS provider is set up). A one-time code goes to
+ *   that recorded email; the reply is the
  *   same whether or not the details matched, so order numbers cannot be probed.
  * - Accounts sign in with a one-time code by email; no passwords.
  * - Codes are 6 digits, expire in 10 minutes, allow 5 tries, and only an
@@ -18,7 +19,7 @@ import { fail, hmac, isPin, normaliseEmail, normalisePhone, safeEqual, type Exec
 import { availableUnits } from "./inventory";
 import { queueMessage } from "./jobs";
 import { customerOrderView, orderToken, TRACKING_TOKEN_HOURS, type OrderRow } from "./orders";
-import { sellablePacks } from "./quote";
+import { listedOnline, sellablePacks } from "./quote";
 
 export const CODE_MINUTES = 10;
 export const CODE_ATTEMPTS = 5;
@@ -85,18 +86,20 @@ export async function requestTrackingCode(
 ): Promise<{ ok: true; challengeId: string; message: string } | Failure> {
   const reference = typeof input.reference === "string" ? input.reference.trim().toUpperCase() : "";
   const email = normaliseEmail(input.contact);
-  const phone = email ? null : normalisePhone(input.contact);
-  if (!/^KF-[A-Z0-9]{4,12}$/.test(reference) || (!email && !phone)) {
-    return fail(400, "invalid_fields", "Enter your order number (it starts with KF-) and the email or mobile number used at checkout.");
+  // Codes go by email only until an SMS provider is set up; a mobile number is refused plainly.
+  if (!email && normalisePhone(input.contact)) {
+    return fail(400, "email_required", "We can only send tracking codes by email for now. Enter the email address you used at checkout.");
+  }
+  if (!/^KF-[A-Z0-9]{4,12}$/.test(reference) || !email) {
+    return fail(400, "invalid_fields", "Enter your order number (it starts with KF-) and the email address used at checkout.");
   }
   const [order] = await db.select().from(orders).where(eq(orders.reference, reference)).limit(1);
-  const matches = order && ((email && order.contactEmail === email) || (phone && order.contactPhone === phone));
-  if (matches) {
-    const destination = (email ?? phone)!;
+  if (order && order.contactEmail === email) {
+    const destination = email;
     const issued = await issueCode(db, "track_order", destination, order.id, now);
     if (issued) {
       await queueMessage(db, {
-        channel: email ? "email" : "sms",
+        channel: "email",
         destination,
         template: "track_code",
         orderId: order.id,
@@ -286,7 +289,7 @@ export async function buyAgain(db: Exec, customer: Customer, reference: string, 
   const stock = await availableUnits(db, packs.map((pack) => pack.variantId), now);
   return lines.map((line) => {
     const pack = packs.find((row) => row.sku === line.sku);
-    const onSale = pack && pack.productState === "published" && pack.name && pack.sellingPricePaise != null && pack.taxRateBasisPoints != null;
+    const onSale = listedOnline(pack) && pack.sellingPricePaise != null && pack.taxRateBasisPoints != null;
     const available = onSale ? (stock.get(pack.variantId) ?? 0) : 0;
     const currentUnitPricePaise = onSale ? pack.sellingPricePaise : null;
     const status = !onSale || available === 0 ? "unavailable" : available < line.quantity ? "limited" : currentUnitPricePaise !== line.unitPricePaise ? "price_changed" : "same";

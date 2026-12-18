@@ -7,9 +7,20 @@
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/client/basket";
-import { can, type Permission, type StaffRole } from "@/lib/roles";
+import { can, type LocationScope, type Permission, type StaffRole } from "@/lib/roles";
 
-export type Staff = { id: string; email: string; name: string; role: StaffRole };
+/** The signed-in staff member, from /api/staff/session (permissions as the server sees them now). */
+export type Staff = {
+  id: string;
+  email: string;
+  name: string;
+  role: StaffRole | null;
+  roleKey: string;
+  roleName: string;
+  permissions: Permission[];
+  locationScope: LocationScope;
+  locationIds: string[];
+};
 
 export const StaffContext = createContext<Staff | null>(null);
 
@@ -21,7 +32,7 @@ export function useStaff(): Staff {
 
 export function useCan(): (permission: Permission) => boolean {
   const staff = useStaff();
-  return (permission) => can(staff.role, permission);
+  return (permission) => can(staff, permission);
 }
 
 type Loaded<T> = { data: T | null; error: string | null; loading: boolean; reload: () => void };

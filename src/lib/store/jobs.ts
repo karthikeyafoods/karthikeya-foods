@@ -10,7 +10,7 @@
  * provider yet), the log notifier records each message in `notifications` and,
  * in development, prints it to the server console.
  */
-import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { decryptSecret, encryptSecret } from "../auth/crypto";
 import type { Db } from "../db";
 import { jobs, notifications, staffUsers } from "../db/schema";
@@ -82,12 +82,12 @@ export async function queueMessage(tx: Exec, message: Message, dedupeKey?: strin
   await enqueue(tx, "notify", { ...rest, ...(code ? { codeEnc: encryptSecret(code, env().authSecret) } : {}) }, { dedupeKey, runAt: now });
 }
 
-/** Tell every active owner account (order needs review, duplicate payment, …). */
+/** Tell every active Super Admin (owner) and Admin (order needs review, duplicate payment, …). */
 export async function alertOwners(tx: Exec, orderId: string | null, summary: string, dedupeKey: string, now = new Date()): Promise<void> {
   const owners = await tx
     .select({ email: staffUsers.email })
     .from(staffUsers)
-    .where(and(eq(staffUsers.role, "owner"), sql`${staffUsers.disabledAt} is null`));
+    .where(and(inArray(staffUsers.roleKey, ["super_admin", "admin"]), sql`${staffUsers.disabledAt} is null`));
   for (const owner of owners) {
     await queueMessage(tx, { channel: "email", destination: owner.email, template: "owner_alert", orderId, summary }, `${dedupeKey}:${owner.email}`, now);
   }
@@ -95,8 +95,14 @@ export async function alertOwners(tx: Exec, orderId: string | null, summary: str
 
 type Handler = (db: Db, payload: Record<string, unknown>, job: { id: number }) => Promise<void>;
 
+/** How long a claimed job may run before it is treated as interrupted and run again. */
+export const JOB_LEASE_MS = 5 * 60_000;
+
 const handlers: Record<string, Handler> = {
   async notify(db, payload, job) {
+    // Already sent by an earlier run that stopped before it was marked done.
+    const [sent] = await db.select({ id: notifications.id }).from(notifications).where(eq(notifications.jobId, job.id));
+    if (sent) return;
     const message = payload as unknown as Message & { codeEnc?: string };
     const code = message.codeEnc ? decryptSecret(message.codeEnc, env().authSecret) : undefined;
     const notifier = override ?? notifierFromEnv();
@@ -110,7 +116,8 @@ const handlers: Record<string, Handler> = {
       orderId: message.orderId,
       summary: message.summary,
       provider: providerFor(notifier, message),
-    });
+      jobId: job.id,
+    }).onConflictDoNothing({ target: notifications.jobId });
   },
 };
 
@@ -118,20 +125,26 @@ export function registerJob(kind: string, handler: Handler): void {
   handlers[kind] = handler;
 }
 
-/** Claim and run due jobs. Returns how many ran and how many failed this round. */
+/**
+ * Claim and run due jobs. Returns how many ran and how many failed this round.
+ * A job left "running" past its lease (the server stopped mid-run) is claimed
+ * again. Email carries a stable idempotency key per job, and a notification is
+ * recorded once per job, so a re-run never sends or records it twice.
+ */
 export async function runDueJobs(db: Db, now = new Date(), limit = 25): Promise<{ ran: number; failed: number }> {
+  const claimable = or(and(eq(jobs.status, "queued"), lte(jobs.runAt, now)), and(eq(jobs.status, "running"), lt(jobs.lockedUntil, now)));
   const due = await db
     .select({ id: jobs.id })
     .from(jobs)
-    .where(and(eq(jobs.status, "queued"), lte(jobs.runAt, now)))
+    .where(claimable)
     .orderBy(asc(jobs.runAt), asc(jobs.id))
     .limit(limit);
   if (due.length === 0) return { ran: 0, failed: 0 };
-  // The status check in this update means two workers never claim the same job.
+  // Re-checking the claim condition in this update means two workers never claim the same job.
   const claimed = await db
     .update(jobs)
-    .set({ status: "running", attempts: sql`${jobs.attempts} + 1` })
-    .where(and(inArray(jobs.id, due.map((row) => row.id)), eq(jobs.status, "queued")))
+    .set({ status: "running", attempts: sql`${jobs.attempts} + 1`, lockedUntil: new Date(now.getTime() + JOB_LEASE_MS) })
+    .where(and(inArray(jobs.id, due.map((row) => row.id)), claimable))
     .returning();
   let failed = 0;
   for (const job of claimed) {
@@ -139,7 +152,7 @@ export async function runDueJobs(db: Db, now = new Date(), limit = 25): Promise<
       const handler = handlers[job.kind];
       if (!handler) throw new Error(`No handler for job kind ${job.kind}.`);
       await handler(db, job.payload as Record<string, unknown>, { id: job.id });
-      await db.update(jobs).set({ status: "done", finishedAt: new Date(), lastError: null }).where(eq(jobs.id, job.id));
+      await db.update(jobs).set({ status: "done", finishedAt: new Date(), lastError: null, lockedUntil: null }).where(eq(jobs.id, job.id));
     } catch (error) {
       failed += 1;
       const giveUp = job.attempts >= job.maxAttempts;
@@ -151,6 +164,7 @@ export async function runDueJobs(db: Db, now = new Date(), limit = 25): Promise<
           runAt: new Date(now.getTime() + backoffMs),
           lastError: error instanceof Error ? error.message.slice(0, 500) : String(error),
           finishedAt: giveUp ? new Date() : null,
+          lockedUntil: null,
         })
         .where(eq(jobs.id, job.id));
     }

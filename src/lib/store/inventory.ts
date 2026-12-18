@@ -10,8 +10,10 @@ import { audit } from "../audit";
 import type { Actor } from "../catalogue-store";
 import { lots, orders, reservations, staffUsers, stockMovements, variants } from "../db/schema";
 import { fail, isUniqueViolation, istDate, type Exec, type Failure } from "./common";
+import { lotTotal } from "./stores";
 
-const onHandSql = sql<number>`coalesce((select sum(m.quantity) from stock_movements m where m.lot_id = "lots"."id"), 0)::int`;
+// Main stock only (location null). Store shelves are counted per location in stores.ts.
+const onHandSql = sql<number>`coalesce((select sum(m.quantity) from stock_movements m where m.lot_id = "lots"."id" and m.location_id is null), 0)::int`;
 const reservedSql = sql<number>`coalesce((select sum(r.quantity) from reservations r where r.lot_id = "lots"."id" and r.status = 'live'), 0)::int`;
 
 type EligibleLot = { id: string; lotCode: string; variantId: string; bestBefore: string; free: number };
@@ -209,7 +211,8 @@ export async function changeLotStock(
     }
     await tx.insert(stockMovements).values({ lotId: lot.id, kind, quantity: delta, reason, actorStaffId: actor.id });
     const onHand = lot.onHand + delta;
-    if (kind === "write_off" && onHand === 0) await tx.update(lots).set({ state: "written_off" }).where(eq(lots.id, lot.id));
+    // Only when no store still holds packs from this lot.
+    if (kind === "write_off" && onHand === 0 && (await lotTotal(tx, lot.id)) === 0) await tx.update(lots).set({ state: "written_off" }).where(eq(lots.id, lot.id));
     await audit(tx, { actor, action: `lot.${kind}`, entityType: "lot", entityId: lot.lotCode, reason, before: { onHand: lot.onHand }, after: { onHand } });
     return { ok: true as const, onHand };
   });

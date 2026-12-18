@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { getDb, type Db } from "../db";
 import { env } from "../env";
 import { errorJson } from "../http";
-import { rolesFor, type Permission } from "../roles";
+import type { Permission } from "../roles";
 import { authorise, PENDING_MFA_MINUTES, SESSION_HOURS, type StaffIdentity } from "./staff";
 
 export function staffCookieName(): string {
@@ -58,7 +58,7 @@ export async function requireStaff(request: Request, permission: Permission): Pr
     return { ok: false, response: errorJson(403, "cross_site", "This request came from another site.") };
   }
   const db = await getDb();
-  const result = await authorise(db, readStaffToken(request), rolesFor(permission));
+  const result = await authorise(db, readStaffToken(request), permission);
   if (!result.ok) return { ok: false, response: errorJson(result.status, result.code, result.message) };
   return { ok: true, staff: result.staff, db };
 }

@@ -1,0 +1,80 @@
+# Deploy to AWS. Manual only: it never runs on push. Nothing here creates AWS
+# resources; the owner creates them first (AWS_DEPLOYMENT_GUIDE.md) and adds
+# the repository variables below. Each environment can require a reviewer
+# (Settings → Environments → staging/production → Required reviewers).
+#
+# Repository or environment variables:
+#   AWS_REGION            e.g. ap-south-1
+#   AWS_DEPLOY_ROLE_ARN   IAM role trusted for GitHub OIDC (no stored keys)
+#   ECR_REPOSITORY        e.g. karthikeya-foods
+#   APPRUNNER_SERVICE_ARN the App Runner service for this environment
+#   MEDIA_BASE_URL        where product photos are served (CloudFront URL), optional
+#
+# Rollback: run this workflow again with image_tag set to an earlier tag
+# (a commit SHA that was deployed before); the environment tag moves back. Database migrations are additive,
+# so older code runs against the newer schema.
+name: Deploy to AWS
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+        required: true
+      image_tag:
+        description: Existing image tag to redeploy (leave empty to build this commit)
+        required: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      TAG: ${{ inputs.image_tag || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        if: ${{ inputs.image_tag == '' }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push the image
+        if: ${{ inputs.image_tag == '' }}
+        run: |
+          IMAGE="${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${TAG}"
+          docker build --build-arg NEXT_PUBLIC_MEDIA_BASE_URL="${{ vars.MEDIA_BASE_URL }}" --build-arg DB_CA_BUNDLE_URL=https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -t "$IMAGE" .
+          docker push "$IMAGE"
+      - name: Move the environment tag to this image and deploy
+        # The App Runner service is set up once to run <repository>:<environment>
+        # (e.g. karthikeya-foods:production), so its settings and secrets are never
+        # touched here: only which image that tag points at.
+        run: |
+          REPO="${{ vars.ECR_REPOSITORY }}"
+          MANIFEST=$(aws ecr batch-get-image --repository-name "$REPO" --image-ids imageTag="${TAG}" --query 'images[0].imageManifest' --output text)
+          [ -n "$MANIFEST" ] && [ "$MANIFEST" != "None" ] || { echo "No image tagged ${TAG}"; exit 1; }
+          aws ecr put-image --repository-name "$REPO" --image-tag "${{ inputs.environment }}" --image-manifest "$MANIFEST" > /dev/null 2>&1 || echo "Tag already points at this image."
+          aws apprunner start-deployment --service-arn "${{ vars.APPRUNNER_SERVICE_ARN }}" > /dev/null
+          echo "Deploying ${REPO}:${TAG} as ${{ inputs.environment }}"
+      - name: Wait for the service and check health
+        run: |
+          sleep 30
+          for i in $(seq 1 60); do
+            STATUS=$(aws apprunner describe-service --service-arn "${{ vars.APPRUNNER_SERVICE_ARN }}" --query 'Service.Status' --output text)
+            [ "$STATUS" = "RUNNING" ] && break
+            sleep 15
+          done
+          [ "$STATUS" = "RUNNING" ] || { echo "Service status: $STATUS"; exit 1; }
+          URL=$(aws apprunner describe-service --service-arn "${{ vars.APPRUNNER_SERVICE_ARN }}" --query 'Service.ServiceUrl' --output text)
+          curl -fsS "https://${URL}/api/health"

@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { connection } from "next/server";
-import type { Category } from "@/lib/catalogue";
 import { listPublicCatalogue } from "@/lib/catalogue-store";
 import { getDb } from "@/lib/db";
-import { CATEGORY_LABEL, categoryPath, shopHref, shopQuery } from "@/lib/site";
+import { categoryPath, shopHref, shopQuery } from "@/lib/site";
 import { ProductCard } from "./ProductCard";
 
 const SORTS = [
@@ -19,7 +18,8 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
  * Shop listing. Search and sort are a plain GET form, so they work without
  * JavaScript and every result has a URL that can be shared or bookmarked.
  */
-export async function ShopView({ category, searchParams }: { category: Category | null; searchParams: SearchParams }) {
+/** `category` is the category's URL slug, or null for the whole shop. */
+export async function ShopView({ category, searchParams }: { category: string | null; searchParams: SearchParams }) {
   await connection();
   const { q, sort } = shopQuery(await searchParams);
   const result = await listPublicCatalogue(await getDb(), { category, q, sort });
@@ -58,9 +58,9 @@ export async function ShopView({ category, searchParams }: { category: Category 
               .concat(
                 result.categories.map((entry) => ({
                   key: entry.category,
-                  label: CATEGORY_LABEL[entry.category].plural,
-                  href: shopHref(categoryPath(entry.category), { q, sort }),
-                  current: entry.category === category,
+                  label: entry.name,
+                  href: shopHref(categoryPath(entry.slug), { q, sort }),
+                  current: entry.slug === category,
                 })),
               )
               .map((tab) => (

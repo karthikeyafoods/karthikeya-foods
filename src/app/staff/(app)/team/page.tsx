@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { Team } from "@/components/staff/Settings";
+import { Employees } from "@/components/staff/Access";
 
-export const metadata: Metadata = { title: "Team" };
+export const metadata: Metadata = { title: "Employees" };
 
-export default function StaffTeamPage() {
-  return <Team />;
+export default function StaffEmployeesPage() {
+  return <Employees />;
 }

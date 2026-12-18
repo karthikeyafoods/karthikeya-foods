@@ -51,7 +51,7 @@ export function Inventory() {
             </select>
           </Field>
           <Field label="Lot code">
-            <input className="field uppercase" name="lotCode" required pattern="[A-Za-z0-9-]+" />
+            <input className="field uppercase" name="lotCode" required pattern="[A-Za-z0-9\-]+" />
           </Field>
           <Field label="Packed on">
             <input className="field" name="packedOn" type="date" max={today()} />

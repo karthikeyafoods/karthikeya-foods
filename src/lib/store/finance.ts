@@ -14,7 +14,7 @@ import { and, asc, desc, eq, inArray, isNull, max, sql } from "drizzle-orm";
 import { audit } from "../audit";
 import type { Actor } from "../catalogue-store";
 import type { Db } from "../db";
-import { costVersions, financeDiscrepancies, financeEvents, orders, shipments, staffUsers, variants } from "../db/schema";
+import { costVersions, financeDiscrepancies, financeEvents, locations, orders, shipments, staffUsers, variants } from "../db/schema";
 import { Abort, fail, isUniqueViolation, type Exec, type Failure } from "./common";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -448,24 +448,53 @@ export async function listDiscrepancies(db: Exec) {
 
 // ---------------------------------------------------------------- spend and corrections
 
-/** Dated marketing spend (by campaign) or another expense. */
+/** Expense headings. Generic bookkeeping headings, not business facts; "other" needs a note. */
+export const EXPENSE_CATEGORIES = {
+  rent: "Rent",
+  salaries: "Salaries and wages",
+  utilities: "Power, gas and water",
+  transport: "Transport and fuel",
+  repairs: "Repairs and maintenance",
+  professional_fees: "Professional fees",
+  licences: "Licences, registrations and fees",
+  bank_charges: "Bank charges",
+  office: "Office, phone and internet",
+  software: "Software and subscriptions",
+  other: "Other",
+} as const;
+export type ExpenseCategory = keyof typeof EXPENSE_CATEGORIES;
+
+/** Dated marketing spend (by campaign) or another expense (with a category and, optionally, a store). */
 export async function recordSpend(
   db: Db,
   actor: Actor,
-  input: { kind?: unknown; reference?: unknown; effectiveDate?: unknown; amountPaise?: unknown; campaignId?: unknown; memo?: unknown },
+  input: { kind?: unknown; reference?: unknown; effectiveDate?: unknown; amountPaise?: unknown; campaignId?: unknown; memo?: unknown; category?: unknown; locationCode?: unknown },
 ): Promise<{ ok: true; reference: string } | Failure> {
   const kind = input.kind === "expense" ? "expense" : "marketing_spend";
   const effectiveDate = cleanDate(input.effectiveDate);
   const campaign = cleanText(input.campaignId, 80);
   if (!effectiveDate || !isPaise(input.amountPaise)) return fail(400, "invalid_fields", "Spend needs a date and an amount in whole paise.");
   if (kind === "marketing_spend" && !campaign) return fail(400, "invalid_fields", "Marketing spend needs the campaign tag it belongs to.");
+  let category: string | null = null;
+  let locationId: string | null = null;
+  if (kind === "expense") {
+    // Older callers sent no category; they keep working as "other" with their memo.
+    category = input.category === undefined ? "other" : typeof input.category === "string" && input.category in EXPENSE_CATEGORIES ? input.category : null;
+    if (!category) return fail(400, "invalid_fields", `Category must be one of: ${Object.keys(EXPENSE_CATEGORIES).join(", ")}.`);
+    if (category === "other" && input.category !== undefined && !cleanText(input.memo)) return fail(400, "invalid_fields", "Say what an \"other\" expense was for.");
+    if (input.locationCode !== undefined && input.locationCode !== null && input.locationCode !== "") {
+      const [place] = typeof input.locationCode === "string" ? await db.select({ id: locations.id }).from(locations).where(eq(locations.code, input.locationCode.trim().toUpperCase())).limit(1) : [];
+      if (!place) return fail(404, "not_found", "No store with that code.");
+      locationId = place.id;
+    }
+  }
   const given = input.reference === undefined || input.reference === "" ? null : cleanRef(input.reference);
   if (input.reference && !given) return fail(400, "invalid_fields", "References use letters, numbers and - _ . / : (3 to 80 characters).");
   const reference = `${kind === "expense" ? "expense" : "spend"}:${given ?? randomUUID()}`;
   if (await eventByReference(db, reference)) return fail(409, "duplicate_reference", "That reference is already recorded.");
   await db.transaction(async (tx) => {
-    await tx.insert(financeEvents).values({ kind, reference, effectiveDate, amountPaise: -(input.amountPaise as number), memo: campaign ?? cleanText(input.memo) ?? "Expense", actorStaffId: actor.id });
-    await audit(tx, { actor, action: `${kind}.recorded`, entityType: "finance_event", entityId: reference, after: { amountPaise: input.amountPaise, effectiveDate, campaign } });
+    await tx.insert(financeEvents).values({ kind, reference, effectiveDate, amountPaise: -(input.amountPaise as number), memo: campaign ?? cleanText(input.memo) ?? "Expense", actorStaffId: actor.id, category, locationId });
+    await audit(tx, { actor, action: `${kind}.recorded`, entityType: "finance_event", entityId: reference, locationId: locationId ?? undefined, after: { amountPaise: input.amountPaise, effectiveDate, campaign, category } });
   });
   return { ok: true, reference };
 }
@@ -496,6 +525,8 @@ export async function reverseEvent(db: Db, actor: Actor, input: { reference?: un
           orderId: row.orderId,
           channel: row.channel,
           memo: `Reversal of ${row.reference}`,
+          category: row.category,
+          locationId: row.locationId,
           reversalOf: row.id,
           actorStaffId: actor.id,
           reason,
@@ -524,6 +555,52 @@ export async function reverseEvent(db: Db, actor: Actor, input: { reference?: un
 }
 
 // ---------------------------------------------------------------- views
+
+/**
+ * Expenses in a period (reversals net them off), with totals by category and
+ * by store. Store-scoped staff see only their stores' expenses.
+ */
+export async function listExpenses(db: Exec, filters: { from: string; to: string; category?: string | null; locationCode?: string | null }, scope: { all: boolean; locationIds: string[] }) {
+  const places = await db.select({ id: locations.id, code: locations.code, name: locations.name }).from(locations);
+  const place = (id: string | null) => places.find((row) => row.id === id) ?? null;
+  const wanted = filters.locationCode ? (places.find((row) => row.code === filters.locationCode!.toUpperCase())?.id ?? "none") : null;
+  const rows = await db.select().from(financeEvents).where(eq(financeEvents.kind, "expense")).orderBy(desc(financeEvents.effectiveDate), desc(financeEvents.id));
+  const reversedIds = new Set(rows.map((row) => row.reversalOf).filter((id): id is number => id != null));
+  const people = await db.select({ id: staffUsers.id, name: staffUsers.name }).from(staffUsers);
+  const visible = rows.filter(
+    (row) =>
+      row.effectiveDate >= filters.from &&
+      row.effectiveDate <= filters.to &&
+      (!filters.category || (row.category ?? "other") === filters.category) &&
+      (!wanted || row.locationId === wanted) &&
+      (scope.all || (row.locationId != null && scope.locationIds.includes(row.locationId))),
+  );
+  const byCategory: Record<string, number> = {};
+  const byStore: Record<string, number> = {};
+  for (const row of visible) {
+    const key = row.category ?? "other";
+    byCategory[key] = (byCategory[key] ?? 0) - row.amountPaise;
+    const store = place(row.locationId)?.code ?? "COMPANY";
+    byStore[store] = (byStore[store] ?? 0) - row.amountPaise;
+  }
+  return {
+    categories: EXPENSE_CATEGORIES,
+    totalPaise: visible.reduce((sum, row) => sum - row.amountPaise, 0),
+    byCategory,
+    byStore,
+    expenses: visible.map((row) => ({
+      reference: row.reference,
+      date: row.effectiveDate,
+      category: row.category ?? "other",
+      store: place(row.locationId)?.name ?? null,
+      amountPaise: -row.amountPaise,
+      memo: row.memo,
+      reversal: row.reversalOf != null,
+      reversed: reversedIds.has(row.id),
+      by: people.find((person) => person.id === row.actorStaffId)?.name ?? null,
+    })),
+  };
+}
 
 /** Payouts with what they cover and whether a bank deposit matches them. */
 export async function listPayouts(db: Exec) {

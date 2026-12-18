@@ -11,7 +11,9 @@ import { PriceTag } from "@/components/PriceTag";
 import { getPublicProduct, listPublicCatalogue } from "@/lib/catalogue-store";
 import { getDb } from "@/lib/db";
 import { packAvailability } from "@/lib/store/quote";
-import { CATEGORY_LABEL, categoryPath, formatWeight, packLines, productPath } from "@/lib/site";
+import Image from "next/image";
+import { VegMark } from "@/components/VegMark";
+import { categoryPath, formatWeight, imageUrl, packLines, productPath, singular } from "@/lib/site";
 
 export async function generateMetadata({ params }: PageProps<"/products/[slug]">): Promise<Metadata> {
   await connection();
@@ -38,7 +40,7 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
   const stock = await packAvailability(db, product.variants.map((variant) => variant.sku));
   const packs = product.variants.map((variant) => ({
     sku: variant.sku,
-    label: formatWeight(variant.weightGrams) ?? variant.sku,
+    label: variant.label ?? formatWeight(variant.weightGrams) ?? variant.sku,
     pricePaise: variant.sellingPricePaise,
     ...(stock.get(variant.sku) ?? { sellable: false, available: 0 }),
   }));
@@ -57,7 +59,7 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
   const pack = product.variants.find((variant) => variant.priced) ?? product.variants[0];
   const weight = formatWeight(pack?.weightGrams ?? null);
   const lines = packLines(product.packText);
-  const category = CATEGORY_LABEL[product.category];
+  const photos = product.images.flatMap((key) => imageUrl(key) ?? []);
 
   return (
     <div className="page py-8 sm:py-12">
@@ -69,12 +71,16 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
             </Link>
           </li>
           <li aria-hidden="true">/</li>
-          <li>
-            <Link href={categoryPath(product.category)} className="inline-flex min-h-12 items-center hover:text-burgundy hover:underline">
-              {category.plural}
-            </Link>
-          </li>
-          <li aria-hidden="true">/</li>
+          {product.categorySlug && product.categoryName && (
+            <>
+              <li>
+                <Link href={categoryPath(product.categorySlug)} className="inline-flex min-h-12 items-center hover:text-burgundy hover:underline">
+                  {product.categoryName}
+                </Link>
+              </li>
+              <li aria-hidden="true">/</li>
+            </>
+          )}
           <li aria-current="page" className="text-ink">
             {product.name}
           </li>
@@ -82,14 +88,32 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
       </nav>
 
       <div className="mt-4 grid gap-8 md:grid-cols-2 md:gap-12">
-        <figure className="flex aspect-square flex-col items-center justify-center gap-4 rounded-3xl bg-ivory-deep">
-          <Emblem size={180} />
-          <figcaption className="text-sm text-ink-soft">Pack photo coming soon</figcaption>
-        </figure>
+        {photos.length ? (
+          <div className="grid gap-3">
+            {photos.slice(0, 4).map((src, index) => (
+              <div key={src} className="relative aspect-square overflow-hidden rounded-3xl bg-ivory-deep">
+                <Image src={src} alt={index === 0 ? `${product.name} pack` : ""} fill unoptimized className="object-cover" sizes="(min-width: 768px) 50vw, 100vw" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <figure className="flex aspect-square flex-col items-center justify-center gap-4 rounded-3xl bg-ivory-deep">
+            <Emblem size={180} />
+            <figcaption className="text-sm text-ink-soft">Pack photo coming soon</figcaption>
+          </figure>
+        )}
 
         <div>
-          <p className="eyebrow">{category.plural.replace(/s$/, "")}</p>
+          <p className="eyebrow flex items-center gap-2">
+            {product.vegType && <VegMark type={product.vegType} size={18} />}
+            {product.categoryName ? singular(product.categoryName) : null}
+          </p>
           <h1 className="mt-2 text-4xl sm:text-5xl">{product.name}</h1>
+          {product.nameTe && (
+            <p lang="te" className="mt-1 text-2xl text-ink-soft">
+              {product.nameTe}
+            </p>
+          )}
           {weight && <p className="mt-2 text-lg text-ink-soft">{weight} pack</p>}
           <div className="mt-5">{pack && <PriceTag variant={pack} size="lg" />}</div>
           <p className="mt-1 text-sm text-ink-soft">MRP inclusive of all taxes.</p>
@@ -118,9 +142,28 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
           </div>
 
           {product.description && <p className="mt-8 text-lg">{product.description}</p>}
+          {product.descriptionTe && (
+            <p lang="te" className="mt-3 text-lg">
+              {product.descriptionTe}
+            </p>
+          )}
 
           <dl className="mt-8 divide-y divide-line border-y border-line">
-            <Detail term="Ingredients">{product.ingredients}</Detail>
+            {product.vegType && (
+              <Detail term="Food type">
+                <span className="inline-flex items-center gap-2">
+                  <VegMark type={product.vegType} /> {product.vegType === "veg" ? "Vegetarian" : "Non-vegetarian"}
+                </span>
+              </Detail>
+            )}
+            <Detail term="Ingredients">
+              {product.ingredients}
+              {product.ingredientsTe && (
+                <span lang="te" className="mt-1 block">
+                  {product.ingredientsTe}
+                </span>
+              )}
+            </Detail>
             <Detail term="Allergens">
               {product.allergens.length ? (
                 <strong className="font-semibold">Contains {product.allergens.join(", ")}.</strong>
@@ -129,7 +172,19 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
               )}
             </Detail>
             <Detail term="Storage">{product.storage}</Detail>
+            {product.shelfLifeDays && <Detail term="Best before">{product.shelfLifeDays} days from packing</Detail>}
+            {(product.usage || product.usageTe) && (
+              <Detail term="How to use">
+                {product.usage}
+                {product.usageTe && (
+                  <span lang="te" className="mt-1 block">
+                    {product.usageTe}
+                  </span>
+                )}
+              </Detail>
+            )}
             {weight && <Detail term="Net weight">{weight}</Detail>}
+            {product.manufacturing && <Detail term="Made by">{product.manufacturing}</Detail>}
           </dl>
 
           {lines.length > 0 && (
@@ -144,6 +199,26 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
                   </p>
                 ))}
               </div>
+            </section>
+          )}
+
+          {product.nutrition && product.nutrition.length > 0 && (
+            <section className="mt-8" aria-labelledby="nutrition">
+              <h2 id="nutrition" className="text-2xl">
+                Nutrition
+              </h2>
+              <table className="mt-3 w-full text-left text-sm">
+                <tbody className="divide-y divide-line">
+                  {product.nutrition.map((row) => (
+                    <tr key={row.label}>
+                      <th scope="row" className="py-2 font-semibold">
+                        {row.label}
+                      </th>
+                      <td className="py-2 text-ink-soft">{row.value}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </section>
           )}
         </div>

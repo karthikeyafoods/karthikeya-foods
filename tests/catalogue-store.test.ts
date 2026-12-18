@@ -69,6 +69,18 @@ describe("import and seed", () => {
     expect(await seedCatalogue(handle.db)).toMatchObject({ ok: true, created: 0 });
   });
 
+  it("records the launch plan (200 packs) as planning numbers only, never as stock", async () => {
+    const rows = await staffCatalogue(handle.db, true);
+    const planned = rows.flatMap((row) => row.packs).reduce((sum, pack) => sum + (pack.plannedPacks ?? 0), 0);
+    expect(planned).toBe(200);
+    expect(await handle.db.select().from(lots)).toEqual([]);
+    expect(await handle.db.select().from(stockMovements)).toEqual([]);
+    expect(rows.filter((row) => ["avasagingala-podi", "kakarakaya-karam-podi"].includes(row.slug)).map((row) => [row.publishState, row.packs[0].plannedPacks])).toEqual([
+      ["draft", null],
+      ["draft", null],
+    ]);
+  });
+
   it("refuses the whole import when any row is wrong", async () => {
     const result = await importCatalogue(
       handle.db,
@@ -100,7 +112,7 @@ describe("prices stay private and pending until published", () => {
     const shop = await listPublicCatalogue(handle.db);
     expect(shop.products).toEqual([]);
     expect(shop.categories).toEqual([]);
-    expect(await sitemapEntries(handle.db)).toEqual({ categories: [], slugs: [] });
+    expect(await sitemapEntries(handle.db)).toEqual({ categories: [], categorySlugs: [], slugs: [] });
     expect(await secondDevice("mango-mustard")).toBeNull();
   });
 
@@ -147,7 +159,7 @@ describe("publish, verify on a second read, and roll back", () => {
     expect(early).toMatchObject({ ok: false, code: "not_ready" });
     if (!early.ok) {
       expect(early.details).toEqual({
-        missing: ["Ingredients", "Storage instructions", "KF-PALLI-100: published MRP", "KF-PALLI-100: published selling price"],
+        missing: ["Ingredients", "Storage instructions", "Veg or non-veg mark", "KF-PALLI-100: published MRP", "KF-PALLI-100: published selling price"],
       });
     }
   });
@@ -160,6 +172,7 @@ describe("publish, verify on a second read, and roll back", () => {
           description: "Roasted peanut and red chilli podi for hot rice and ghee.",
           ingredients: "Peanuts, red chilli, garlic, salt",
           storage: "Store in a cool, dry place. Use a dry spoon.",
+          vegType: "veg",
         },
       }),
     ).toEqual({ ok: true, revision: 2 });
@@ -183,12 +196,14 @@ describe("publish, verify on a second read, and roll back", () => {
 
   it("updates the shop, search, categories and sitemap together", async () => {
     const shop = await listPublicCatalogue(handle.db, { category: "podi", q: "karam", sort: "price-asc" });
-    expect(shop.categories).toEqual([{ category: "podi", count: 1 }]);
+    expect(shop.categories).toEqual([
+      { category: "podi", code: "podi", slug: "podis", name: "Podis", nameTe: null, description: "Andhra spice powders for hot rice, ghee, idli and dosa.", parentCode: null, codes: ["podi"], count: 1 },
+    ]);
     expect(shop.filters).toEqual({ category: "podi", q: "karam", sort: "price-asc" });
     expect(shop.products.map((item) => item.slug)).toEqual(["palli-karam-podi"]);
     expect((await listPublicCatalogue(handle.db, { q: "peanut" })).products).toHaveLength(1);
     expect((await listPublicCatalogue(handle.db, { q: "pachadi" })).products).toEqual([]);
-    expect(await sitemapEntries(handle.db)).toEqual({ categories: ["podi"], slugs: ["palli-karam-podi"] });
+    expect(await sitemapEntries(handle.db)).toEqual({ categories: ["podi"], categorySlugs: ["podis"], slugs: ["palli-karam-podi"] });
     expect(JSON.stringify(shop)).not.toContain("trade");
   });
 
@@ -227,7 +242,7 @@ describe("publish, verify on a second read, and roll back", () => {
   it("rolls product text back to draft without touching stock", async () => {
     expect(await rollback(handle.db, owner, "product", "palli-karam-podi", "Trial over")).toEqual({ ok: true, revision: null });
     expect(await secondDevice()).toBeNull();
-    expect(await sitemapEntries(handle.db)).toEqual({ categories: [], slugs: [] });
+    expect(await sitemapEntries(handle.db)).toEqual({ categories: [], categorySlugs: [], slugs: [] });
     expect(await rollback(handle.db, owner, "product", "palli-karam-podi", "again")).toMatchObject({ code: "nothing_published" });
     const lotCount = await handle.db.select({ n: sql<number>`count(*)::int` }).from(lots);
     expect(lotCount[0].n).toBe(1);

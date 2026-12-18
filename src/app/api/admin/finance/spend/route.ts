@@ -11,6 +11,6 @@ export async function POST(request: Request) {
   const body = await readJson(request);
   if (!body.ok) return body.response;
   const value = (body.value ?? {}) as Record<string, unknown>;
-  if (value.kind === "expense" && !can(auth.staff.role, "finance.manage")) return errorJson(403, "forbidden", "Only finance and the owner record expenses.");
+  if (value.kind === "expense" && !can(auth.staff, "finance.manage")) return errorJson(403, "forbidden", "Only finance and the owner record expenses.");
   return catalogueResponse(await recordSpend(auth.db, auth.staff, value), 201);
 }

@@ -18,7 +18,7 @@ export async function sell(db: Db, owner: Actor, slug: string, sku: string, mrpP
   const row = (await staffCatalogue(db, true)).find((item) => item.slug === slug)!;
   const text = await draftProduct(db, owner, slug, {
     baseRevision: row.latestRevision,
-    content: { ingredients: "TEST ingredients", storage: "TEST: store in a cool, dry place." },
+    content: { ingredients: "TEST ingredients", storage: "TEST: store in a cool, dry place.", vegType: "veg" },
   });
   if (!text.ok) throw new Error(text.message);
   const price = await draftPrice(db, owner, sku, { baseRevision: row.packs[0].latestPrice?.revision ?? null, mrpPaise, sellingPricePaise, note: "TEST price" });

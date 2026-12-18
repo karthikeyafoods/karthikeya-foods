@@ -12,12 +12,13 @@
  */
 import { and, asc, desc, eq, inArray, isNull, max } from "drizzle-orm";
 import { audit } from "./audit";
-import { matchesQuery, type Category } from "./catalogue";
+import { matchesQuery } from "./catalogue";
 import type { Db } from "./db";
-import { priceRevisions, productRevisions, products, publications, variants } from "./db/schema";
-import type { StaffRole } from "./roles";
+import { categories as categoryTable, priceRevisions, productRevisions, products, publications, variants } from "./db/schema";
+import { can, type StaffRole } from "./roles";
 
-export type Actor = { id: string; role: StaffRole };
+/** Who is acting: a signed-in staff member (or, in tests, a bare legacy role). */
+export type Actor = { id: string; role?: StaffRole | null; roleKey?: string | null; permissions?: readonly string[] };
 export type Failure = { ok: false; status: number; code: string; message: string; details?: unknown };
 const fail = (status: number, code: string, message: string, details?: unknown): Failure => ({
   ok: false,
@@ -27,11 +28,20 @@ const fail = (status: number, code: string, message: string, details?: unknown):
   ...(details === undefined ? {} : { details }),
 });
 
-const CATEGORIES: readonly Category[] = ["podi", "pickle"];
+/** Categories that existed before categories were editable; the old column still records them. */
+const LEGACY_CATEGORIES = ["podi", "pickle"] as const;
+type LegacyCategory = (typeof LEGACY_CATEGORIES)[number];
+const legacyCategory = (code: string): LegacyCategory | null =>
+  (LEGACY_CATEGORIES as readonly string[]).includes(code) ? (code as LegacyCategory) : null;
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SKU_RE = /^[A-Z0-9]+(?:-[A-Z0-9]+)*$/;
+const BARCODE_RE = /^[0-9A-Za-z-]{4,32}$/;
 
 // ---------------------------------------------------------------- content shapes
+
+export const VEG_TYPES = ["veg", "non_veg"] as const;
+export type VegType = (typeof VEG_TYPES)[number];
+export type NutritionRow = { label: string; value: string };
 
 export type ProductContent = {
   name: string;
@@ -41,18 +51,56 @@ export type ProductContent = {
   allergens: string[];
   storage: string | null;
   packText: unknown;
+  nameTe: string | null;
+  descriptionTe: string | null;
+  ingredientsTe: string | null;
+  vegType: VegType | null;
+  nutrition: NutritionRow[] | null;
+  usage: string | null;
+  usageTe: string | null;
+  shelfLifeDays: number | null;
+  manufacturing: string | null;
+  images: string[];
+  labelImages: string[];
+};
+
+const EMPTY_CONTENT: Omit<ProductContent, "name"> = {
+  aliases: [],
+  description: null,
+  ingredients: null,
+  allergens: [],
+  storage: null,
+  packText: null,
+  nameTe: null,
+  descriptionTe: null,
+  ingredientsTe: null,
+  vegType: null,
+  nutrition: null,
+  usage: null,
+  usageTe: null,
+  shelfLifeDays: null,
+  manufacturing: null,
+  images: [],
+  labelImages: [],
 };
 
 export type PriceFields = {
   mrpPaise: number | null;
   sellingPricePaise: number | null;
+  /** PRIVATE: retailer rate. */
   tradeRatePaise: number | null;
+  /** PRIVATE: distributor rate. */
+  distributorRatePaise?: number | null;
+  /** PRIVATE: lowest counter price without a manager. */
+  minimumPricePaise?: number | null;
 };
 
 /** What a customer may see. Built field by field so private columns cannot leak. */
 export type PublicVariant = {
   sku: string;
   weightGrams: number | null;
+  /** Pack size label for non-standard sizes. */
+  label: string | null;
   mrpPaise: number | null;
   sellingPricePaise: number | null;
   /** False while the selling price is pending. Stock is checked at checkout. */
@@ -61,12 +109,27 @@ export type PublicVariant = {
 
 export type PublicProduct = {
   slug: string;
-  category: Category;
+  /** Category code, e.g. "podi". */
+  category: string;
+  categorySlug: string | null;
+  categoryName: string | null;
   name: string;
+  nameTe: string | null;
   description: string | null;
+  descriptionTe: string | null;
   ingredients: string | null;
+  ingredientsTe: string | null;
   allergens: string[];
   storage: string | null;
+  vegType: VegType | null;
+  nutrition: NutritionRow[] | null;
+  usage: string | null;
+  usageTe: string | null;
+  shelfLifeDays: number | null;
+  manufacturing: string | null;
+  images: string[];
+  featured: boolean;
+  bestseller: boolean;
   packText: unknown;
   revision: number;
   variants: PublicVariant[];
@@ -91,19 +154,91 @@ function optionalList(value: unknown): string[] | undefined {
   return [...new Set(value.map((item: string) => item.trim().toLowerCase()).filter(Boolean))];
 }
 
+class ContentError extends Error {}
+
+/** Image keys or URLs: no spaces, at most 12, kept in the order given. */
+function optionalImages(value: unknown, label: string): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return [];
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) throw new ContentError(`${label} must be a list of image addresses.`);
+  const list = [...new Set(value.map((item: string) => item.trim()).filter(Boolean))];
+  if (list.length > 12 || list.some((item) => item.length > 500 || /\s/.test(item) || /^(javascript|data):/i.test(item))) {
+    throw new ContentError(`${label}: at most 12 image addresses, each without spaces.`);
+  }
+  return list;
+}
+
+/**
+ * Apply the fields present in `raw` on top of `base`. Missing fields keep the
+ * base value; null clears an optional field. Throws ContentError with a
+ * message a person can act on.
+ */
+function readContent(raw: Record<string, unknown>, base: ProductContent): ProductContent {
+  const next: ProductContent = { ...base };
+  try {
+    const name = optionalText(raw.name);
+    if (name === null) throw new ContentError("Name cannot be blank.");
+    if (name !== undefined) next.name = name;
+    for (const key of ["description", "ingredients", "storage", "nameTe", "descriptionTe", "ingredientsTe", "usage", "usageTe", "manufacturing"] as const) {
+      const value = optionalText(raw[key]);
+      if (value !== undefined) next[key] = value;
+    }
+    next.aliases = optionalList(raw.aliases) ?? base.aliases;
+    next.allergens = optionalList(raw.allergens) ?? base.allergens;
+  } catch (error) {
+    if (error instanceof ContentError) throw error;
+    throw new ContentError("Aliases and allergens must be lists of words; text fields must be text.");
+  }
+  if (raw.vegType !== undefined) {
+    if (raw.vegType !== null && !(VEG_TYPES as readonly unknown[]).includes(raw.vegType)) throw new ContentError("Veg mark must be veg or non_veg.");
+    next.vegType = raw.vegType as VegType | null;
+  }
+  if (raw.shelfLifeDays !== undefined) {
+    const days = raw.shelfLifeDays;
+    if (days !== null && !(Number.isInteger(days) && (days as number) > 0 && (days as number) <= 3650)) {
+      throw new ContentError("Shelf life must be whole days, 1 to 3650.");
+    }
+    next.shelfLifeDays = days as number | null;
+  }
+  if (raw.nutrition !== undefined) {
+    const rows = raw.nutrition;
+    if (rows !== null) {
+      const ok =
+        Array.isArray(rows) &&
+        rows.length <= 20 &&
+        rows.every((row) => row && typeof row === "object" && typeof row.label === "string" && row.label.trim() && typeof row.value === "string" && row.value.trim());
+      if (!ok) throw new ContentError("Nutrition must be up to 20 rows, each with a label and a value as printed on the pack.");
+      next.nutrition = (rows as NutritionRow[]).map((row) => ({ label: row.label.trim(), value: row.value.trim() }));
+    } else next.nutrition = null;
+  }
+  next.images = optionalImages(raw.images, "Photos") ?? base.images;
+  next.labelImages = optionalImages(raw.labelImages, "Label images") ?? base.labelImages;
+  if (raw.packText !== undefined) next.packText = raw.packText;
+  return next;
+}
+
 /** Checks a price set: integer paise, and a selling price needs an MRP it does not exceed. */
 export function priceProblems(price: PriceFields): string[] {
   const problems: string[] = [];
-  const labels = { mrpPaise: "MRP", sellingPricePaise: "Selling price", tradeRatePaise: "Trade rate" } as const;
+  const labels = {
+    mrpPaise: "MRP",
+    sellingPricePaise: "Selling price",
+    tradeRatePaise: "Retailer price",
+    distributorRatePaise: "Distributor price",
+    minimumPricePaise: "Minimum price",
+  } as const;
   for (const key of Object.keys(labels) as Array<keyof PriceFields>) {
     const value = price[key];
-    if (value !== null && !isPaise(value)) problems.push(`${labels[key]} must be a whole number of paise, 0 or more.`);
+    if (value != null && !isPaise(value)) problems.push(`${labels[key]} must be a whole number of paise, 0 or more.`);
   }
   if (price.sellingPricePaise != null && price.mrpPaise == null) {
     problems.push("A selling price needs the pack MRP first.");
   }
   if (isPaise(price.sellingPricePaise) && isPaise(price.mrpPaise) && price.sellingPricePaise > price.mrpPaise) {
     problems.push("The selling price cannot be above the pack MRP.");
+  }
+  if (isPaise(price.minimumPricePaise) && isPaise(price.sellingPricePaise) && price.minimumPricePaise > price.sellingPricePaise) {
+    problems.push("The minimum price cannot be above the selling price.");
   }
   return problems;
 }
@@ -117,8 +252,10 @@ export type ImportRowResult =
 type ParsedRow = {
   sku: string;
   slug: string;
-  category: Category;
+  category: string;
   weightGrams: number | null;
+  label: string | null;
+  barcode: string | null;
   plannedPacks: number | null;
   content: ProductContent;
   price: PriceFields | null;
@@ -131,9 +268,13 @@ function parseImportRow(raw: unknown): { ok: true; row: ParsedRow } | { ok: fals
   if (!SKU_RE.test(sku)) return bad("SKU must be capital letters, digits and hyphens, e.g. KF-PALLI-100.");
   const slug = typeof value.slug === "string" ? value.slug.trim() : "";
   if (!SLUG_RE.test(slug)) return bad("Slug must be lower-case words joined by hyphens, e.g. palli-karam-podi.");
-  if (!CATEGORIES.includes(value.category as Category)) return bad("Category must be podi or pickle.");
+  const category = typeof value.category === "string" ? value.category.trim().toLowerCase() : "";
+  if (!category) return bad("Category is required (a category code such as podi).");
   const name = typeof value.name === "string" ? value.name.trim() : "";
   if (!name) return bad("Name is required.");
+  const label = typeof value.label === "string" && value.label.trim() ? value.label.trim() : null;
+  const barcode = typeof value.barcode === "string" && value.barcode.trim() ? value.barcode.trim() : null;
+  if (barcode && !BARCODE_RE.test(barcode)) return bad("Barcode must be 4 to 32 letters, digits or hyphens.");
   const weightGrams = value.weightGrams ?? null;
   if (weightGrams !== null && !(Number.isInteger(weightGrams) && (weightGrams as number) > 0)) {
     return bad("Weight must be whole grams.");
@@ -144,24 +285,19 @@ function parseImportRow(raw: unknown): { ok: true; row: ParsedRow } | { ok: fals
   }
   let content: ProductContent;
   try {
-    content = {
-      name,
-      aliases: optionalList(value.aliases) ?? [],
-      allergens: optionalList(value.allergens) ?? [],
-      description: optionalText(value.description) ?? null,
-      ingredients: optionalText(value.ingredients) ?? null,
-      storage: optionalText(value.storage) ?? null,
-      packText: value.packText ?? null,
-    };
-  } catch {
-    return bad("Aliases and allergens must be lists of words; text fields must be text.");
+    content = readContent(value, { name, ...EMPTY_CONTENT });
+  } catch (error) {
+    return bad(error instanceof ContentError ? error.message : "Check the text fields.");
   }
-  const hasPrice = ["mrpPaise", "sellingPricePaise", "tradeRatePaise"].some((key) => value[key] != null);
+  const priceKeys = ["mrpPaise", "sellingPricePaise", "tradeRatePaise", "distributorRatePaise", "minimumPricePaise"] as const;
+  const hasPrice = priceKeys.some((key) => value[key] != null);
   const price: PriceFields | null = hasPrice
     ? {
         mrpPaise: (value.mrpPaise ?? null) as number | null,
         sellingPricePaise: (value.sellingPricePaise ?? null) as number | null,
         tradeRatePaise: (value.tradeRatePaise ?? null) as number | null,
+        distributorRatePaise: (value.distributorRatePaise ?? null) as number | null,
+        minimumPricePaise: (value.minimumPricePaise ?? null) as number | null,
       }
     : null;
   if (price) {
@@ -173,8 +309,10 @@ function parseImportRow(raw: unknown): { ok: true; row: ParsedRow } | { ok: fals
     row: {
       sku,
       slug,
-      category: value.category as Category,
+      category,
       weightGrams: weightGrams as number | null,
+      label,
+      barcode,
       plannedPacks: plannedPacks as number | null,
       content,
       price,
@@ -197,11 +335,16 @@ export async function importCatalogue(
   if (rows.length > 500) return fail(400, "invalid_fields", "Import at most 500 rows at a time.");
 
   const existing = await db
-    .select({ sku: variants.sku, slug: products.slug })
+    .select({ sku: variants.sku, slug: products.slug, barcode: variants.barcode })
     .from(variants)
     .innerJoin(products, eq(variants.productId, products.id));
   const existingSkus = new Map(existing.map((row) => [row.sku, row.slug]));
   const existingSlugs = new Set(existing.map((row) => row.slug));
+  const existingBarcodes = new Set(existing.flatMap((row) => (row.barcode ? [row.barcode] : [])));
+  const activeCategories = new Set(
+    (await db.select({ code: categoryTable.code }).from(categoryTable).where(eq(categoryTable.active, true))).map((row) => row.code),
+  );
+  const seenBarcode = new Set<string>();
 
   const results: ImportRowResult[] = [];
   const toCreate: ParsedRow[] = [];
@@ -215,7 +358,16 @@ export async function importCatalogue(
       results.push({ row, sku: parsed.sku, ok: false, reason: parsed.reason });
       return;
     }
-    const { sku, slug } = parsed.row;
+    const { sku, slug, barcode } = parsed.row;
+    if (!activeCategories.has(parsed.row.category)) {
+      results.push({ row, sku, ok: false, reason: `Unknown or closed category "${parsed.row.category}". Add it under Categories first.` });
+      return;
+    }
+    if (barcode && (existingBarcodes.has(barcode) || seenBarcode.has(barcode))) {
+      results.push({ row, sku, ok: false, reason: "That barcode is already used by another pack." });
+      return;
+    }
+    if (barcode) seenBarcode.add(barcode);
     if (seenSku.has(sku) || seenSlug.has(slug)) {
       results.push({ row, sku, ok: false, reason: "This SKU or slug appears twice in the file." });
       return;
@@ -247,7 +399,7 @@ export async function importCatalogue(
     for (const row of toCreate) {
       const [product] = await tx
         .insert(products)
-        .values({ slug: row.slug, category: row.category })
+        .values({ slug: row.slug, category: legacyCategory(row.category), categoryCode: row.category })
         .returning({ id: products.id });
       await tx.insert(productRevisions).values({
         productId: product.id,
@@ -257,7 +409,7 @@ export async function importCatalogue(
       });
       const [variant] = await tx
         .insert(variants)
-        .values({ productId: product.id, sku: row.sku, weightGrams: row.weightGrams, plannedPacks: row.plannedPacks })
+        .values({ productId: product.id, sku: row.sku, weightGrams: row.weightGrams, plannedPacks: row.plannedPacks, label: row.label, barcode: row.barcode })
         .returning({ id: variants.id });
       if (row.price) {
         await tx.insert(priceRevisions).values({
@@ -320,6 +472,17 @@ function contentOf(row: typeof productRevisions.$inferSelect): ProductContent {
     allergens: row.allergens,
     storage: row.storage,
     packText: row.packText,
+    nameTe: row.nameTe,
+    descriptionTe: row.descriptionTe,
+    ingredientsTe: row.ingredientsTe,
+    vegType: (VEG_TYPES as readonly string[]).includes(row.vegType ?? "") ? (row.vegType as VegType) : null,
+    nutrition: Array.isArray(row.nutrition) ? (row.nutrition as NutritionRow[]) : null,
+    usage: row.usage,
+    usageTe: row.usageTe,
+    shelfLifeDays: row.shelfLifeDays,
+    manufacturing: row.manufacturing,
+    images: row.images,
+    labelImages: row.labelImages,
   };
 }
 
@@ -349,19 +512,10 @@ export async function draftProduct(
   const raw = (input.content && typeof input.content === "object" ? input.content : {}) as Record<string, unknown>;
   let next: ProductContent;
   try {
-    const name = optionalText(raw.name);
-    if (name === null) return fail(400, "invalid_fields", "Name cannot be blank.", { fields: { name: "required" } });
-    next = {
-      name: name ?? latest.name,
-      aliases: optionalList(raw.aliases) ?? latest.aliases,
-      allergens: optionalList(raw.allergens) ?? latest.allergens,
-      description: optionalText(raw.description) === undefined ? latest.description : optionalText(raw.description)!,
-      ingredients: optionalText(raw.ingredients) === undefined ? latest.ingredients : optionalText(raw.ingredients)!,
-      storage: optionalText(raw.storage) === undefined ? latest.storage : optionalText(raw.storage)!,
-      packText: raw.packText === undefined ? latest.packText : raw.packText,
-    };
-  } catch {
-    return fail(400, "invalid_fields", "Aliases and allergens must be lists of words; text fields must be text.");
+    next = readContent(raw, contentOf(latest));
+  } catch (error) {
+    const message = error instanceof ContentError ? error.message : "Check the text fields.";
+    return fail(400, "invalid_fields", message, message === "Name cannot be blank." ? { fields: { name: "required" } } : undefined);
   }
   const revision = latest.revision + 1;
   try {
@@ -390,7 +544,15 @@ export async function draftPrice(
   db: Db,
   actor: Actor,
   sku: string,
-  input: { baseRevision: unknown; mrpPaise?: unknown; sellingPricePaise?: unknown; tradeRatePaise?: unknown; note?: unknown },
+  input: {
+    baseRevision: unknown;
+    mrpPaise?: unknown;
+    sellingPricePaise?: unknown;
+    tradeRatePaise?: unknown;
+    distributorRatePaise?: unknown;
+    minimumPricePaise?: unknown;
+    note?: unknown;
+  },
 ): Promise<{ ok: true; revision: number } | Failure> {
   const variant = await variantBySku(db, sku);
   if (!variant) return fail(404, "not_found", "No pack with that SKU.");
@@ -407,6 +569,8 @@ export async function draftPrice(
     mrpPaise: pick(input.mrpPaise, latest?.mrpPaise),
     sellingPricePaise: pick(input.sellingPricePaise, latest?.sellingPricePaise),
     tradeRatePaise: pick(input.tradeRatePaise, latest?.tradeRatePaise),
+    distributorRatePaise: pick(input.distributorRatePaise, latest?.distributorRatePaise),
+    minimumPricePaise: pick(input.minimumPricePaise, latest?.minimumPricePaise),
   };
   const problems = priceProblems(next);
   if (problems.length) return fail(422, "invalid_price", problems.join(" "), { problems });
@@ -420,7 +584,16 @@ export async function draftPrice(
         action: "price.drafted",
         entityType: "variant",
         entityId: sku,
-        before: latest ? { revision: latest.revision, mrpPaise: latest.mrpPaise, sellingPricePaise: latest.sellingPricePaise, tradeRatePaise: latest.tradeRatePaise } : null,
+        before: latest
+          ? {
+              revision: latest.revision,
+              mrpPaise: latest.mrpPaise,
+              sellingPricePaise: latest.sellingPricePaise,
+              tradeRatePaise: latest.tradeRatePaise,
+              distributorRatePaise: latest.distributorRatePaise,
+              minimumPricePaise: latest.minimumPricePaise,
+            }
+          : null,
         after: { revision, ...next, note },
       });
     });
@@ -442,28 +615,52 @@ function publicVariant(variant: VariantRow, price: PriceRow | null): PublicVaria
   return {
     sku: variant.sku,
     weightGrams: variant.weightGrams,
+    label: variant.label,
     mrpPaise: price?.mrpPaise ?? null,
     sellingPricePaise: price?.sellingPricePaise ?? null,
     priced: price?.sellingPricePaise != null,
   };
 }
 
+type CategoryRow = typeof categoryTable.$inferSelect;
+
+/** The product's category code: the editable one, else the legacy column. */
+export function categoryCodeOf(product: Pick<typeof products.$inferSelect, "categoryCode" | "category">): string {
+  return product.categoryCode ?? product.category ?? "";
+}
+
 function publicProduct(
   product: typeof products.$inferSelect,
   revision: typeof productRevisions.$inferSelect,
   packs: Array<{ variant: VariantRow; price: PriceRow | null }>,
+  categoryInfo: CategoryRow | null = null,
 ): PublicProduct {
-  const shown = packs.map(({ variant, price }) => publicVariant(variant, price));
+  const shown = packs.filter(({ variant }) => variant.availableOnline).map(({ variant, price }) => publicVariant(variant, price));
   const prices = shown.flatMap((item) => (item.sellingPricePaise == null ? [] : [item.sellingPricePaise]));
+  const content = contentOf(revision);
   return {
     slug: product.slug,
-    category: product.category,
-    name: revision.name,
-    description: revision.description,
-    ingredients: revision.ingredients,
-    allergens: revision.allergens,
-    storage: revision.storage,
-    packText: revision.packText,
+    category: categoryCodeOf(product),
+    categorySlug: categoryInfo?.slug ?? null,
+    categoryName: categoryInfo?.name ?? null,
+    name: content.name,
+    nameTe: content.nameTe,
+    description: content.description,
+    descriptionTe: content.descriptionTe,
+    ingredients: content.ingredients,
+    ingredientsTe: content.ingredientsTe,
+    allergens: content.allergens,
+    storage: content.storage,
+    vegType: content.vegType,
+    nutrition: content.nutrition,
+    usage: content.usage,
+    usageTe: content.usageTe,
+    shelfLifeDays: content.shelfLifeDays,
+    manufacturing: content.manufacturing,
+    images: content.images,
+    featured: product.featured,
+    bestseller: product.bestseller,
+    packText: content.packText,
     revision: revision.revision,
     variants: shown,
     fromPricePaise: prices.length ? Math.min(...prices) : null,
@@ -478,6 +675,7 @@ export function readinessProblems(
   const missing: string[] = [];
   if (!content.ingredients) missing.push("Ingredients");
   if (!content.storage) missing.push("Storage instructions");
+  if (!content.vegType) missing.push("Veg or non-veg mark");
   if (packs.length === 0) missing.push("At least one pack");
   for (const { variant, price } of packs) {
     if (!variant.weightGrams) missing.push(`${variant.sku}: net weight`);
@@ -542,7 +740,7 @@ export async function publishProduct(
   slug: string,
   revision: unknown,
 ): Promise<{ ok: true; revision: number } | Failure> {
-  if (actor.role !== "owner") return fail(403, "owner_required", "Only the owner publishes.");
+  if (!can(actor, "catalogue.publish")) return fail(403, "owner_required", "Only the owner or an admin publishes.");
   const product = await productBySlug(db, slug);
   if (!product) return fail(404, "not_found", "No product with that slug.");
   if (!Number.isInteger(revision)) return fail(400, "invalid_fields", "Say which revision to publish.");
@@ -589,7 +787,7 @@ export async function publishPrice(
   sku: string,
   revision: unknown,
 ): Promise<{ ok: true; revision: number } | Failure> {
-  if (actor.role !== "owner") return fail(403, "owner_required", "Only the owner publishes prices.");
+  if (!can(actor, "catalogue.publish")) return fail(403, "owner_required", "Only the owner or an admin publishes prices.");
   const variant = await variantBySku(db, sku);
   if (!variant) return fail(404, "not_found", "No pack with that SKU.");
   if (!Number.isInteger(revision)) return fail(400, "invalid_fields", "Say which price revision to publish.");
@@ -639,7 +837,7 @@ export async function rollback(
   key: string,
   reason: unknown,
 ): Promise<{ ok: true; revision: number | null } | Failure> {
-  if (actor.role !== "owner") return fail(403, "owner_required", "Only the owner rolls back.");
+  if (!can(actor, "catalogue.publish")) return fail(403, "owner_required", "Only the owner or an admin rolls back.");
   if (typeof reason !== "string" || !reason.trim()) {
     return fail(400, "invalid_fields", "Give a reason for the rollback.", { fields: { reason: "required" } });
   }
@@ -692,7 +890,11 @@ async function publishedProducts(
   const productRows = await db
     .select()
     .from(products)
-    .where(slug ? and(eq(products.publishState, "published"), eq(products.slug, slug)) : eq(products.publishState, "published"));
+    .where(
+      slug
+        ? and(eq(products.publishState, "published"), eq(products.availableOnline, true), eq(products.slug, slug))
+        : and(eq(products.publishState, "published"), eq(products.availableOnline, true)),
+    );
   const live = productRows.filter((row) => row.publishedRevision != null);
   if (live.length === 0) return [];
   const revisionRows = await db
@@ -709,12 +911,31 @@ async function publishedProducts(
     live.map((row) => row.id),
     "published",
   );
+  const categoryRows = await db.select().from(categoryTable);
   return live.flatMap((product) => {
     const revision = revisionRows.find((row) => row.productId === product.id && row.revision === product.publishedRevision);
-    return revision
-      ? [{ item: publicProduct(product, revision, packs.get(product.id) ?? []), aliases: revision.aliases }]
-      : [];
+    const info = categoryRows.find((row) => row.code === categoryCodeOf(product)) ?? null;
+    // A product in a closed category is hidden with it.
+    if (!revision || (info && !info.active)) return [];
+    return [{ item: publicProduct(product, revision, packs.get(product.id) ?? [], info), aliases: revision.aliases }];
   });
+}
+
+/** A category as customers see it. */
+export type PublicCategory = { code: string; slug: string; name: string; nameTe: string | null; description: string | null; parentCode: string | null };
+
+function publicCategory(row: CategoryRow): PublicCategory {
+  return { code: row.code, slug: row.slug, name: row.name, nameTe: row.nameTe, description: row.description, parentCode: row.parentCode };
+}
+
+/** An active category by its shop URL slug (or code), with the codes of its active subcategories. */
+export async function getPublicCategory(db: Pick<Db, "select">, slugOrCode: string): Promise<(PublicCategory & { codes: string[] }) | null> {
+  const rows = (await db.select().from(categoryTable).where(eq(categoryTable.active, true))).sort((a, b) => a.sortOrder - b.sortOrder);
+  const row = rows.find((item) => item.slug === slugOrCode) ?? rows.find((item) => item.code === slugOrCode);
+  if (!row) return null;
+  const codes = [row.code];
+  for (let i = 0; i < codes.length; i++) for (const child of rows) if (child.parentCode === codes[i] && !codes.includes(child.code)) codes.push(child.code);
+  return { ...publicCategory(row), codes };
 }
 
 export type CatalogueQuery = { category?: string | null; q?: string | null; sort?: string | null };
@@ -723,22 +944,34 @@ export const SORTS = ["featured", "price-asc", "price-desc", "name"] as const;
 /** The shop: published products only, with the categories that have something in them. */
 export async function listPublicCatalogue(db: Db, query: CatalogueQuery = {}) {
   const all = await publishedProducts(db);
-  const categories = CATEGORIES.map((category) => ({
-    category,
-    count: all.filter(({ item }) => item.category === category).length,
-  })).filter((entry) => entry.count > 0);
+  const categoryRows = (await db.select().from(categoryTable).where(eq(categoryTable.active, true))).sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
+  );
+  // Top-level categories, counting products in their subcategories too. Empty ones are hidden.
+  const categories = [];
+  for (const row of categoryRows.filter((item) => !item.parentCode)) {
+    const codes = (await getPublicCategory(db, row.code))?.codes ?? [row.code];
+    const count = all.filter(({ item }) => codes.includes(item.category)).length;
+    if (count > 0) categories.push({ category: row.code, ...publicCategory(row), codes, count });
+  }
 
-  const category = CATEGORIES.includes(query.category as Category) ? (query.category as Category) : null;
+  const selected = query.category ? await getPublicCategory(db, query.category) : null;
+  const category = selected?.code ?? null;
   const q = query.q?.trim() ?? "";
   const sort = (SORTS as readonly string[]).includes(query.sort ?? "") ? (query.sort as (typeof SORTS)[number]) : "featured";
 
   let items = all
-    .filter(({ item, aliases }) => (!category || item.category === category) && (!q || matchesQuery({ name: item.name, category: item.category, aliases }, q)))
+    .filter(
+      ({ item, aliases }) =>
+        (!selected || selected.codes.includes(item.category)) &&
+        (!q || matchesQuery({ name: item.name, category: item.category, aliases: item.nameTe ? [...aliases, item.nameTe] : aliases }, q)),
+    )
     .map(({ item }) => item);
   const price = (item: PublicProduct) => item.fromPricePaise ?? Number.MAX_SAFE_INTEGER;
   items = [...items].sort((a, b) => {
     if (sort === "price-asc") return price(a) - price(b) || a.name.localeCompare(b.name);
     if (sort === "price-desc") return price(b) - price(a) || a.name.localeCompare(b.name);
+    if (sort === "featured") return Number(b.featured) - Number(a.featured) || Number(b.bestseller) - Number(a.bestseller) || a.name.localeCompare(b.name);
     return a.name.localeCompare(b.name);
   });
   return { categories, filters: { category, q, sort }, products: items };
@@ -751,16 +984,25 @@ export async function getPublicProduct(db: Db, slug: string): Promise<PublicProd
 
 /** Slugs and categories for the sitemap; draft products and empty categories are left out. */
 export async function sitemapEntries(db: Db) {
+  const { categories } = await listPublicCatalogue(db);
   const all = (await publishedProducts(db)).map(({ item }) => item);
   return {
-    categories: CATEGORIES.filter((category) => all.some((item) => item.category === category)),
+    categories: categories.map((entry) => entry.code),
+    categorySlugs: categories.map((entry) => entry.slug),
     slugs: all.map((item) => item.slug),
   };
 }
 
 // ---------------------------------------------------------------- staff readers
 
-export type StaffPrice = { revision: number; mrpPaise: number | null; sellingPricePaise: number | null; tradeRatePaise?: number | null };
+export type StaffPrice = {
+  revision: number;
+  mrpPaise: number | null;
+  sellingPricePaise: number | null;
+  tradeRatePaise?: number | null;
+  distributorRatePaise?: number | null;
+  minimumPricePaise?: number | null;
+};
 
 function staffPrice(row: PriceRow | null, includePrivate: boolean): StaffPrice | null {
   if (!row) return null;
@@ -768,13 +1010,15 @@ function staffPrice(row: PriceRow | null, includePrivate: boolean): StaffPrice |
     revision: row.revision,
     mrpPaise: row.mrpPaise,
     sellingPricePaise: row.sellingPricePaise,
-    ...(includePrivate ? { tradeRatePaise: row.tradeRatePaise } : {}),
+    ...(includePrivate
+      ? { tradeRatePaise: row.tradeRatePaise, distributorRatePaise: row.distributorRatePaise, minimumPricePaise: row.minimumPricePaise }
+      : {}),
   };
 }
 
 /** Every product with its live and draft state. Trade rates only for owner and finance. */
 export async function staffCatalogue(db: Db, includePrivate: boolean) {
-  const productRows = await db.select().from(products).orderBy(asc(products.category), asc(products.slug));
+  const productRows = await db.select().from(products).orderBy(asc(products.categoryCode), asc(products.slug));
   const ids = productRows.map((row) => row.id);
   const latestRevisions = ids.length
     ? await db
@@ -794,7 +1038,12 @@ export async function staffCatalogue(db: Db, includePrivate: boolean) {
     const draftPacks = latest.get(product.id) ?? [];
     return {
       slug: product.slug,
-      category: product.category,
+      category: categoryCodeOf(product),
+      featured: product.featured,
+      bestseller: product.bestseller,
+      availableOnline: product.availableOnline,
+      availableInStore: product.availableInStore,
+      vegType: draft?.vegType ?? null,
       publishState: product.publishState,
       publishedRevision: product.publishedRevision,
       latestRevision,
@@ -805,6 +1054,12 @@ export async function staffCatalogue(db: Db, includePrivate: boolean) {
         return {
           sku: variant.sku,
           weightGrams: variant.weightGrams,
+          label: variant.label,
+          barcode: variant.barcode,
+          availableOnline: variant.availableOnline,
+          availableInStore: variant.availableInStore,
+          minStockAlert: variant.minStockAlert,
+          publishState: variant.publishState,
           plannedPacks: variant.plannedPacks,
           taxRateBasisPoints: variant.taxRateBasisPoints,
           hsnCode: variant.hsnCode,
@@ -839,6 +1094,8 @@ export async function previewProduct(db: Db, slug: string, revision?: number | n
   return {
     ok: true as const,
     preview: publicProduct(product, row, draftPacks),
+    /** Every text field of this revision, for the staff editor (includes label artwork). */
+    content: contentOf(row),
     live: await getPublicProduct(db, slug),
     readiness: { textRevision: row.revision, missingForPublish: readinessProblems(contentOf(row), livePacks) },
   };

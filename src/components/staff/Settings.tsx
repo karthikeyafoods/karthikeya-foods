@@ -1,7 +1,6 @@
 "use client";
 import { useState } from "react";
-import { STAFF_ROLES } from "@/lib/roles";
-import { act, ActionButton, Field, Loading, Notice, Panel, Pill, rupees, StaffForm, text, toPaise, useCan, useStaff, useStaffData, when } from "./kit";
+import { act, ActionButton, Field, Loading, Notice, Panel, Pill, rupees, StaffForm, text, toPaise, useCan, useStaffData, when } from "./kit";
 
 type Coupon = {
   code: string;
@@ -23,7 +22,7 @@ type Coupon = {
 const istIso = (value: string) => (value ? new Date(`${value}:00+05:30`).toISOString() : "");
 
 export function Offers() {
-  const staff = useStaff();
+  const can = useCan();
   const list = useStaffData<{ coupons: Coupon[] }>("/api/admin/coupons");
   const [notice, setNotice] = useState<string | null>(null);
   const done = (message: string) => () => {
@@ -41,7 +40,7 @@ export function Offers() {
       {notice ? <Notice tone="ok">{notice}</Notice> : null}
       <Panel title="New offer">
         <StaffForm
-          submitLabel={staff.role === "owner" ? "Create and approve" : "Save for owner approval"}
+          submitLabel={can("offers.approve") ? "Create and approve" : "Save for owner approval"}
           className="sm:grid-cols-3"
           onSubmit={async (form) => {
             const kind = text(form, "kind");
@@ -65,12 +64,12 @@ export function Offers() {
               budgetPaise: budget,
               campaignId: text(form, "campaign") || null,
             });
-            if (result.ok) done(staff.role === "owner" ? "Offer created and approved." : "Offer saved. The owner needs to approve it.")();
+            if (result.ok) done(can("offers.approve") ? "Offer created and approved." : "Offer saved. The owner needs to approve it.")();
             return result;
           }}
         >
           <Field label="Code">
-            <input className="field uppercase" name="code" required pattern="[A-Za-z0-9_-]{3,30}" />
+            <input className="field uppercase" name="code" required pattern="[A-Za-z0-9_\-]{3,30}" />
           </Field>
           <Field label="Type">
             <select className="field" name="kind">
@@ -145,7 +144,7 @@ export function Offers() {
                         {!coupon.approvedAt ? <Pill tone="warn">needs approval</Pill> : !coupon.active ? <Pill tone="bad">paused</Pill> : live ? <Pill tone="good">live</Pill> : <Pill>scheduled or ended</Pill>}
                       </td>
                       <td className="flex flex-wrap gap-1 py-2">
-                        {!coupon.approvedAt && staff.role === "owner" ? (
+                        {!coupon.approvedAt && can("offers.approve") ? (
                           <ActionButton label="Approve" variant="primary" confirm={`Approve ${coupon.code}?`} run={() => act(`/api/admin/coupons/${coupon.code}`, { approve: true })} done={done(`${coupon.code} approved.`)} />
                         ) : null}
                         <ActionButton
@@ -241,121 +240,6 @@ export function DeliveryPins() {
           </table>
         ) : null}
         {pins.length > 300 ? <p className="mt-2 text-xs text-ink-soft">Showing the first 300. Filter to find others.</p> : null}
-      </Panel>
-    </div>
-  );
-}
-
-type Member = { id: string; email: string; name: string; role: string; mfaEnabled: boolean; passwordResetRequired: boolean; disabled: boolean; locked: boolean };
-
-export function Team() {
-  const me = useStaff();
-  const list = useStaffData<{ staff: Member[] }>("/api/staff/team");
-  const [notice, setNotice] = useState<{ text: string; secret?: string } | null>(null);
-  const done = (message: string) => (result: { data: Record<string, unknown> }) => {
-    setNotice({ text: message, secret: typeof result.data.temporaryPassword === "string" ? result.data.temporaryPassword : undefined });
-    list.reload();
-  };
-  return (
-    <div className="grid gap-5">
-      <h1 className="text-3xl">Team</h1>
-      <p className="max-w-3xl text-sm text-ink-soft">
-        Owner: prices, publishing, refunds, offers approval, team. Finance: costs, prices drafts, imports, reports. Fulfilment: lots, packing, dispatch, returns, imports. Marketing: product text, offer
-        drafts, summary reports.
-      </p>
-      {notice ? (
-        <Notice tone="ok">
-          {notice.text}
-          {notice.secret ? (
-            <>
-              {" "}
-              Temporary password (shown once, share it privately): <code className="font-mono font-semibold">{notice.secret}</code>. They set up an authenticator and choose their own password on first
-              sign-in.
-            </>
-          ) : null}
-        </Notice>
-      ) : null}
-      <Panel title="Add a team member">
-        <StaffForm
-          submitLabel="Add member"
-          className="sm:grid-cols-3"
-          onSubmit={async (form) => {
-            const result = await act("/api/staff/team", { email: text(form, "email"), name: text(form, "name"), role: text(form, "role") });
-            if (result.ok) done(`${text(form, "name")} added.`)(result);
-            return result;
-          }}
-        >
-          <Field label="Name">
-            <input className="field" name="name" required />
-          </Field>
-          <Field label="Email">
-            <input className="field" name="email" type="email" required />
-          </Field>
-          <Field label="Role">
-            <select className="field" name="role" defaultValue="fulfilment">
-              {STAFF_ROLES.map((role) => (
-                <option key={role} value={role}>
-                  {role}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </StaffForm>
-      </Panel>
-      <Panel title="Members">
-        <Loading state={list} />
-        <ul className="grid gap-3">
-          {list.data?.staff.map((member) => (
-            <li key={member.id} className="grid gap-2 rounded-xl border border-line p-3 sm:grid-cols-[1fr_auto] sm:items-center">
-              <div>
-                <strong>{member.name}</strong> <span className="text-sm text-ink-soft">{member.email}</span>
-                <div className="mt-1 flex flex-wrap gap-1">
-                  <Pill>{member.role}</Pill>
-                  {member.disabled ? <Pill tone="bad">disabled</Pill> : null}
-                  {member.locked ? <Pill tone="bad">locked</Pill> : null}
-                  {!member.mfaEnabled ? <Pill tone="warn">authenticator not set up</Pill> : null}
-                  {member.passwordResetRequired ? <Pill tone="warn">temporary password</Pill> : null}
-                </div>
-              </div>
-              {member.id === me.id ? (
-                <span className="text-xs text-ink-soft">You</span>
-              ) : (
-                <div className="flex flex-wrap items-start gap-1">
-                  <select
-                    className="field !w-auto !py-1.5 text-sm"
-                    aria-label={`Role for ${member.name}`}
-                    value={member.role}
-                    onChange={async (event) => {
-                      const role = event.target.value;
-                      if (!window.confirm(`Change ${member.name} to ${role}?`)) return;
-                      const result = await act(`/api/staff/team/${member.id}`, { role });
-                      if (result.ok) done(`${member.name} is now ${role}.`)(result);
-                      else setNotice({ text: result.message ?? "Could not change role." });
-                    }}
-                  >
-                    {STAFF_ROLES.map((role) => (
-                      <option key={role} value={role}>
-                        {role}
-                      </option>
-                    ))}
-                  </select>
-                  <ActionButton
-                    label={member.disabled ? "Enable" : "Disable"}
-                    confirm={member.disabled ? undefined : `Disable ${member.name}? They are signed out at once.`}
-                    run={() => act(`/api/staff/team/${member.id}`, { disabled: !member.disabled })}
-                    done={done(`${member.name} ${member.disabled ? "enabled" : "disabled"}.`)}
-                  />
-                  <ActionButton
-                    label="Reset access"
-                    confirm={`Give ${member.name} a new temporary password and clear their authenticator?`}
-                    run={() => act(`/api/staff/team/${member.id}`, { resetAccess: true })}
-                    done={done(`Access reset for ${member.name}.`)}
-                  />
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
       </Panel>
     </div>
   );

@@ -13,6 +13,7 @@ import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { sql } from "drizzle-orm";
 import { openDatabase, type Db } from "../../src/lib/db";
+import { libpqTls } from "../../src/lib/db/tls";
 import { compareFingerprints, fingerprint, release, totalRows, type Fingerprint } from "../../src/lib/ops";
 
 export type Manifest = {
@@ -27,7 +28,7 @@ const isPglite = (url: string) => url.startsWith("pglite:");
 /** Connection details for the pg tools, with the password kept out of the process list. */
 function pgArgs(url: string): { args: string[]; env: NodeJS.ProcessEnv } {
   const parsed = new URL(url);
-  const env: NodeJS.ProcessEnv = { ...process.env };
+  const env: NodeJS.ProcessEnv = { ...process.env, ...libpqTls() };
   if (parsed.password) env.PGPASSWORD = decodeURIComponent(parsed.password);
   parsed.password = "";
   return { args: ["--dbname", parsed.toString()], env };

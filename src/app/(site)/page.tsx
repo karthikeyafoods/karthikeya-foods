@@ -3,9 +3,10 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { FullLogo } from "@/components/Logo";
 import { ProductCard } from "@/components/ProductCard";
+import { Banners, StoryText } from "@/components/SiteContent";
 import { listPublicCatalogue } from "@/lib/catalogue-store";
 import { getDb } from "@/lib/db";
-import { CATEGORY_LABEL, categoryPath } from "@/lib/site";
+import { categoryPath } from "@/lib/site";
 
 const IDEAS = [
   { title: "Podi with hot rice", text: "A spoon of podi and a little ghee, stirred into steaming rice." },
@@ -40,6 +41,10 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      <Suspense fallback={null}>
+        <Banners />
+      </Suspense>
 
       <section className="page py-14" aria-labelledby="range-heading">
         <h2 id="range-heading" className="text-3xl sm:text-4xl">
@@ -78,9 +83,9 @@ export default function HomePage() {
           Made in small batches
         </h2>
         <div>
-          <p className="text-lg text-ink-soft">
-            Twelve podis to begin with, each made in a small first batch, with pickles to follow.
-          </p>
+          <Suspense fallback={<p className="text-lg text-ink-soft">Twelve podis to begin with, each made in a small first batch, with pickles to follow.</p>}>
+            <StoryText fallback="Twelve podis to begin with, each made in a small first batch, with pickles to follow." />
+          </Suspense>
           <Link href="/about" className="btn btn-secondary mt-6">
             Read our story
           </Link>
@@ -103,20 +108,27 @@ async function Range() {
   }
   return (
     <div className="space-y-12">
-      {categories.map(({ category, count }) => (
+      {categories.map(({ category, codes, slug, name, nameTe, description, count }) => (
         <div key={category}>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h3 className="text-2xl">{CATEGORY_LABEL[category].plural}</h3>
-              <p className="mt-1 text-ink-soft">{CATEGORY_LABEL[category].blurb}</p>
+              <h3 className="text-2xl">
+                {name}
+                {nameTe && (
+                  <span lang="te" className="ml-2 text-lg text-ink-soft">
+                    {nameTe}
+                  </span>
+                )}
+              </h3>
+              {description && <p className="mt-1 text-ink-soft">{description}</p>}
             </div>
-            <Link href={categoryPath(category)} className="flex min-h-12 items-center font-semibold text-burgundy underline underline-offset-4">
-              See all {count} {CATEGORY_LABEL[category].plural.toLowerCase()}
+            <Link href={categoryPath(slug)} className="flex min-h-12 items-center font-semibold text-burgundy underline underline-offset-4">
+              See all {count} {name.toLowerCase()}
             </Link>
           </div>
           <ul className="mt-6 grid grid-cols-1 gap-5 min-[480px]:grid-cols-2 lg:grid-cols-4">
             {products
-              .filter((product) => product.category === category)
+              .filter((product) => codes.includes(product.category))
               .slice(0, 4)
               .map((product) => (
                 <ProductCard key={product.slug} product={product} />

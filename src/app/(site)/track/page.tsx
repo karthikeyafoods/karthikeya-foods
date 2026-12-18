@@ -8,7 +8,7 @@ export default function TrackPage({ searchParams }: PageProps<"/track">) {
   return (
     <div className="page py-8 sm:py-12">
       <h1 className="text-4xl">Track your order</h1>
-      <p className="mt-3 max-w-prose text-ink-soft">Enter your order number and the email or mobile number you used at checkout. We will send a code to that email or mobile.</p>
+      <p className="mt-3 max-w-prose text-ink-soft">Enter your order number and the email address you used at checkout. We will email you a code.</p>
       <Suspense fallback={null}>
         <Track searchParams={searchParams} />
       </Suspense>

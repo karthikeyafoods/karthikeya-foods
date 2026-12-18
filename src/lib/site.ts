@@ -1,31 +1,25 @@
-import type { Category } from "./catalogue";
 import { formatInr } from "./money";
 
-/** Shop URLs use plural words; the catalogue uses singular categories. */
-export const CATEGORY_ROUTES = {
-  podis: "podi",
-  pickles: "pickle",
-} as const satisfies Record<string, Category>;
-
-export type CategoryRoute = keyof typeof CATEGORY_ROUTES;
-
-export const CATEGORY_LABEL: Record<Category, { plural: string; blurb: string }> = {
-  podi: {
-    plural: "Podis",
-    blurb: "Andhra spice powders for hot rice, ghee, idli and dosa.",
-  },
-  pickle: {
-    plural: "Pickles",
-    blurb: "Andhra pachadi and uragaya, made in small batches.",
-  },
-};
-
-export function categoryFromRoute(route: string): Category | null {
-  return Object.hasOwn(CATEGORY_ROUTES, route) ? CATEGORY_ROUTES[route as CategoryRoute] : null;
+/** Category pages live at /shop/<slug>. Categories and their slugs are managed in the staff app. */
+export function categoryPath(slug: string): string {
+  return `/shop/${slug}`;
 }
 
-export function categoryPath(category: Category): string {
-  return category === "podi" ? "/shop/podis" : "/shop/pickles";
+/** Singular label for a product card, e.g. "Podis" → "Podi". */
+export function singular(name: string): string {
+  return name.replace(/s$/, "");
+}
+
+/**
+ * Address for a stored image. Full https URLs and site paths are used as
+ * they are; storage keys need NEXT_PUBLIC_MEDIA_BASE_URL (the S3/CloudFront
+ * address), otherwise no image is shown.
+ */
+export function imageUrl(key: string | null | undefined): string | null {
+  if (!key) return null;
+  if (key.startsWith("https://") || key.startsWith("/")) return key;
+  const base = process.env.NEXT_PUBLIC_MEDIA_BASE_URL?.replace(/\/$/, "");
+  return base ? `${base}/${key.replace(/^\//, "")}` : null;
 }
 
 export function productPath(slug: string): string {

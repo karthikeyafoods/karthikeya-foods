@@ -36,6 +36,48 @@
       "when": 1796471588029,
       "tag": "0004_finance",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797532433309,
+      "tag": "0005_order_safety",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797532858597,
+      "tag": "0006_roles_and_locations",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797533704686,
+      "tag": "0007_catalogue_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797534968357,
+      "tag": "0008_stores_and_pos",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797536190816,
+      "tag": "0009_production_and_purchasing",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797537082470,
+      "tag": "0010_expense_categories",
+      "breakpoints": true
     }
   ]
 }

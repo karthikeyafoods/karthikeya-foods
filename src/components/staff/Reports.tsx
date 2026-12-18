@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { act, Field, label, Loading, Notice, Panel, Pill, rupees, StaffForm, text, toPaise, useCan, useStaffData, when } from "./kit";
 
-type Name = "sales" | "sku" | "cash" | "growth";
+type Name = "sales" | "sku" | "cash" | "pnl" | "growth";
 type Totals = Record<string, number | null>;
 type Report = {
   name: Name;
@@ -19,6 +19,7 @@ const TABS: Array<{ name: Name; label: string; full: boolean }> = [
   { name: "sales", label: "Sales and contribution", full: false },
   { name: "sku", label: "By SKU", full: true },
   { name: "cash", label: "Cash and payouts", full: true },
+  { name: "pnl", label: "Profit and loss", full: true },
   { name: "growth", label: "Customers and campaigns", full: false },
 ];
 
@@ -110,6 +111,7 @@ export function Reports() {
           {name === "sales" ? <SalesView report={report.data} full={full} onDrill={setDrill} /> : null}
           {name === "sku" ? <SkuView report={report.data} /> : null}
           {name === "cash" ? <CashView report={report.data} /> : null}
+          {name === "pnl" ? <PnlView report={report.data} /> : null}
           {name === "growth" ? <GrowthView report={report.data} onSpend={report.reload} /> : null}
           {drill && report.data.records ? <DrillTable records={report.data.records} drill={drill} onClose={() => setDrill(null)} /> : null}
         </>
@@ -297,7 +299,54 @@ const CASH: Array<[string, string]> = [
   ["unmatchedDepositsPaise", "Deposits not matched"],
   ["marketingSpendPaise", "Marketing spend"],
   ["otherExpensesPaise", "Other expenses"],
+  ["supplierPaymentsPaise", "Paid to suppliers"],
 ];
+
+const EXPENSE_NAMES: Record<string, string> = {
+  rent: "Rent",
+  salaries: "Salaries and wages",
+  utilities: "Power, gas and water",
+  transport: "Transport and fuel",
+  repairs: "Repairs and maintenance",
+  professional_fees: "Professional fees",
+  licences: "Licences, registrations and fees",
+  bank_charges: "Bank charges",
+  office: "Office, phone and internet",
+  software: "Software and subscriptions",
+  other: "Other",
+};
+
+function PnlView({ report }: { report: Report }) {
+  const values = report.values as Record<string, number> & { expensesByCategory: Record<string, number> };
+  const row = (title: string, value: number, sign: "+" | "−" | "=", strong = false) => (
+    <tr key={title} className={`border-b border-line/60 ${strong ? "font-semibold" : ""}`}>
+      <td className="py-1.5 pr-3">
+        <span className="inline-block w-5 text-ink-soft">{sign}</span>
+        {title}
+      </td>
+      <td className="text-right tabular-nums">{rupees(value)}</td>
+    </tr>
+  );
+  return (
+    <Panel title="Profit and loss">
+      <table className="w-full max-w-xl text-sm">
+        <tbody>
+          {row("Net sales (excluding GST)", values.netMerchandiseSalesPaise, "+")}
+          {row("Product cost", values.productCostPaise, "−")}
+          {row("Gross margin", values.grossMarginPaise, "=", true)}
+          {row("Delivery charged", values.shippingRevenuePaise, "+")}
+          {row("Courier", values.courierCostPaise, "−")}
+          {row("Packing", values.packagingCostPaise, "−")}
+          {row("Gateway fees", values.gatewayFeesPaise, "−")}
+          {row("Contribution", values.contributionBeforeMarketingPaise, "=", true)}
+          {row("Marketing", values.marketingSpendPaise, "−")}
+          {Object.entries(values.expensesByCategory).map(([key, value]) => row(EXPENSE_NAMES[key] ?? label(key), value, "−"))}
+          {row("Operating result", values.operatingResultPaise, "=", true)}
+        </tbody>
+      </table>
+    </Panel>
+  );
+}
 
 function CashView({ report }: { report: Report }) {
   const values = report.values as Record<string, number>;

@@ -6,17 +6,61 @@ import { api } from "@/lib/client/basket";
 import { can, type Permission } from "@/lib/roles";
 import { StaffContext, type Staff } from "./kit";
 
-const NAV: Array<{ href: string; label: string; permission?: Permission }> = [
-  { href: "/staff", label: "Today" },
-  { href: "/staff/orders", label: "Orders", permission: "orders.view" },
-  { href: "/staff/inventory", label: "Inventory", permission: "inventory.manage" },
-  { href: "/staff/imports", label: "Imports", permission: "orders.import" },
-  { href: "/staff/reports", label: "Reports", permission: "reports.aggregate" },
-  { href: "/staff/finance", label: "Finance", permission: "finance.manage" },
-  { href: "/staff/catalogue", label: "Catalogue", permission: "catalogue.view" },
-  { href: "/staff/offers", label: "Offers", permission: "offers.manage" },
-  { href: "/staff/delivery", label: "Delivery PINs", permission: "orders.view" },
-  { href: "/staff/team", label: "Team", permission: "staff.manage" },
+type NavItem = { href: string; label: string; permission?: Permission };
+
+/**
+ * The administration portal's menu, in the owner's order. A module appears
+ * once it is built, and only for people whose role may open it (the server
+ * checks again on every call).
+ */
+export const NAV: Array<{ group: string; items: NavItem[] }> = [
+  { group: "Overview", items: [{ href: "/staff", label: "Dashboard" }] },
+  {
+    group: "Catalogue and stock",
+    items: [
+      { href: "/staff/catalogue", label: "Products", permission: "catalogue.view" },
+      { href: "/staff/inventory", label: "Inventory", permission: "inventory.manage" },
+      { href: "/staff/stock", label: "Stock by location and transfers", permission: "locations.view" },
+      { href: "/staff/production", label: "Production", permission: "production.manage" },
+      { href: "/staff/purchases", label: "Purchases and suppliers", permission: "purchases.manage" },
+    ],
+  },
+  {
+    group: "Sales",
+    items: [
+      { href: "/staff/orders", label: "Online orders", permission: "orders.view" },
+      { href: "/staff/customers", label: "Customers", permission: "customers.view" },
+      { href: "/pos", label: "Store billing (till)", permission: "pos.bill" },
+      { href: "/staff/wholesale", label: "Retailers and wholesale", permission: "wholesale.manage" },
+      { href: "/staff/imports", label: "Sales imports", permission: "orders.import" },
+      { href: "/staff/locations", label: "Stores and locations", permission: "locations.view" },
+      { href: "/staff/delivery", label: "Delivery management", permission: "orders.view" },
+      { href: "/staff/offers", label: "Offers and coupons", permission: "offers.manage" },
+    ],
+  },
+  {
+    group: "Money",
+    items: [
+      { href: "/staff/finance", label: "Finance and accounting", permission: "finance.manage" },
+      { href: "/staff/reports", label: "Reports", permission: "reports.aggregate" },
+    ],
+  },
+  {
+    group: "Website",
+    items: [
+      { href: "/staff/website", label: "Website management", permission: "website.manage" },
+      { href: "/staff/notifications", label: "Notifications", permission: "settings.manage" },
+    ],
+  },
+  {
+    group: "People and security",
+    items: [
+      { href: "/staff/team", label: "Employees", permission: "staff.manage" },
+      { href: "/staff/roles", label: "Roles and permissions", permission: "staff.manage" },
+      { href: "/staff/audit", label: "Audit log", permission: "audit.view" },
+      { href: "/staff/settings", label: "Settings, backup and recovery", permission: "settings.manage" },
+    ],
+  },
 ];
 
 export function StaffShell({ children }: { children: ReactNode }) {
@@ -32,7 +76,31 @@ export function StaffShell({ children }: { children: ReactNode }) {
   }, [router]);
 
   if (!staff) return <p className="page py-16 text-ink-soft">Checking your session…</p>;
-  const items = NAV.filter((item) => !item.permission || can(staff.role, item.permission));
+  const groups = NAV.map((section) => ({ ...section, items: section.items.filter((item) => !item.permission || can(staff, item.permission)) })).filter((section) => section.items.length);
+  const isActive = (href: string) => (href === "/staff" ? pathname === "/staff" : pathname.startsWith(href));
+  const current = groups.flatMap((section) => section.items).find((item) => isActive(item.href));
+  const menu = (
+    <nav aria-label="Administration" className="grid gap-4">
+      {groups.map((section) => (
+        <div key={section.group}>
+          <p className="px-3 text-xs font-semibold uppercase tracking-wide text-ink-soft">{section.group}</p>
+          <ul className="mt-1 grid gap-0.5">
+            {section.items.map((item) => (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  aria-current={isActive(item.href) ? "page" : undefined}
+                  className={`block rounded-lg px-3 py-1.5 text-sm no-underline ${isActive(item.href) ? "bg-burgundy text-ivory" : "text-ink hover:bg-cream"}`}
+                >
+                  {item.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
   return (
     <StaffContext.Provider value={staff}>
       <header className="border-b border-line bg-burgundy text-ivory">
@@ -42,7 +110,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
           </Link>
           <div className="flex items-center gap-3 text-sm">
             <span>
-              {staff.name} · <span className="capitalize">{staff.role}</span>
+              {staff.name} · <span>{staff.roleName}</span>
             </span>
             <Link href="/staff/password" className="text-ivory underline">
               Password
@@ -59,25 +127,18 @@ export function StaffShell({ children }: { children: ReactNode }) {
             </button>
           </div>
         </div>
-        <nav aria-label="Staff" className="page flex gap-1 overflow-x-auto pb-2">
-          {items.map((item) => {
-            const active = item.href === "/staff" ? pathname === "/staff" : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm no-underline ${active ? "bg-ivory text-burgundy" : "text-ivory hover:bg-burgundy-deep"}`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
       </header>
-      <main id="main" className="page flex-1 py-6 sm:py-8">
-        {children}
-      </main>
+      <div className="page flex-1 py-4 lg:grid lg:grid-cols-[14rem_1fr] lg:gap-8 lg:py-8">
+        {/* Phones and tablets: the menu folds away above the page. */}
+        <details className="mb-4 rounded-xl border border-line bg-ivory lg:hidden">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Menu{current ? ` · ${current.label}` : ""}</summary>
+          <div className="px-1 pb-3">{menu}</div>
+        </details>
+        <aside className="hidden lg:block">{menu}</aside>
+        <main id="main" className="min-w-0 [&_.grid>*]:min-w-0">
+          {children}
+        </main>
+      </div>
     </StaffContext.Provider>
   );
 }

@@ -34,11 +34,21 @@ export type PublicVariant = {
 
 export const PALLI_KARAM_MRP_PAISE = 13_900;
 
+/**
+ * Launch plan (owner brief, December 2026): 10 podis × 20 packs of 100 g =
+ * 200 packs, 20 kg. PLANNING ONLY: these numbers never create stock; stock
+ * exists only when a released lot is received (Inventory).
+ * Avasagingala and Kakarakaya Karam stay in the catalogue as unpublished
+ * drafts and are not in the launch batch.
+ */
 export const FIRST_BATCH = {
   podiVariants: 12,
+  launchProducts: 10,
   packsPerFlavour: 20,
-  totalPacks: 240,
-  totalGrams: 24_000,
+  packGrams: 100,
+  totalPacks: 200,
+  totalGrams: 20_000,
+  heldBack: ["KF-AVASA-100", "KF-KAKARA-100"],
 } as const;
 
 export function assertPricePair(
@@ -67,6 +77,7 @@ const pendingPodi = (
 ): Variant =>
   variant({
     ...input,
+    plannedPacks: (FIRST_BATCH.heldBack as readonly string[]).includes(input.sku) ? null : FIRST_BATCH.packsPerFlavour,
     category: "podi",
     weightGrams: 100,
     mrpPaise: null,
@@ -76,7 +87,6 @@ const pendingPodi = (
     ingredients: null,
     storage: null,
     publishState: "draft",
-    plannedPacks: FIRST_BATCH.packsPerFlavour,
   });
 
 export const catalogue: readonly Variant[] = [
@@ -230,7 +240,7 @@ export function publishedCount(category: Category): number {
 }
 
 export function matchesQuery(
-  item: Pick<Variant, "name" | "aliases" | "category">,
+  item: { name: string; aliases: string[]; category: string },
   query: string,
 ): boolean {
   const q = query.trim().toLowerCase();
