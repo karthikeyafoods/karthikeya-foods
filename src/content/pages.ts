@@ -80,7 +80,7 @@ export const CONTENT_PAGES = {
       {
         heading: "How do I order?",
         paragraphs: [
-          "Choose a pack, check that we deliver to your PIN code on the product page, then pay by UPI or card. You do not need an account; you can track a guest order with your order number.",
+          "Choose a pack and check delivery to your PIN code. You can check out as a guest and track your order with your order number and email.",
         ],
       },
       {
@@ -149,7 +149,7 @@ export const CONTENT_PAGES = {
     sections: [
       {
         paragraphs: [
-          "Verified contact details will appear here once the owner confirms them.",
+          "For an existing order, use Track order with your order number and checkout email.",
           "[OWNER] Support phone or WhatsApp number, support email, business address and support hours.",
         ],
       },

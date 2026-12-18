@@ -4,10 +4,10 @@ Tick each item before taking real orders. "Owner" items need decisions or values
 
 ## Code and tests
 
-- [x] Typecheck, lint, 203 tests and production build pass on the branch (TEST_REPORT.md)
+- [x] Typecheck, lint, 206 tests and production build pass on the branch (TEST_REPORT.md)
 - [x] Migrations 0005–0010 are additive, and the restore drill passes on the embedded database
-- [ ] Branch pushed and CI green: PostgreSQL migrations, PostgreSQL restore drill, Docker build and health check (**owner approval to push**)
-- [ ] Branch reviewed and merged to master (**owner approval**)
+- [x] Business suite CI passed on e98f4f2, including PostgreSQL restore and container health.
+- [x] Business suite merged to master in PR #10.
 - [ ] Staging deployed from master and smoke-tested (sign-in, catalogue, test checkout, till bill, transfer, batch, expense, reports)
 
 ## Business data (owner)
@@ -18,7 +18,7 @@ Tick each item before taking real orders. "Owner" items need decisions or values
 - [ ] Stores, counters, GSTIN and invoice prefixes (only real stores)
 - [ ] Staff accounts and roles; staff authenticators set up; the default TEST/trial accounts are not present in production
 - [ ] Delivery PINs and fees; policies reviewed
-- [ ] Home-page story line updated for 10 podis, or confirmed as is
+- [x] Homepage default updated for ten podis. Check any administrator override separately.
 
 ## Payments and email
 

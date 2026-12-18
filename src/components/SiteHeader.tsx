@@ -1,3 +1,4 @@
+import { MobileMenu } from "./MobileMenu";
 import Link from "next/link";
 import { Suspense } from "react";
 import { BasketLink } from "./BasketLink";
@@ -19,13 +20,14 @@ export function SiteHeader() {
           <input id="site-search" name="q" type="search" placeholder="Search podis and pickles" className="field" />
         </form>
         <div className="ml-auto flex items-center gap-1 lg:ml-0">
-          <Link href="/account" className="hidden min-h-12 items-center px-3 font-semibold text-burgundy hover:underline sm:inline-flex">
+          <Link href="/account" className="hidden min-h-12 items-center px-3 font-semibold text-burgundy hover:underline md:inline-flex">
             Account
           </Link>
           <BasketLink />
         </div>
       </div>
-      <nav aria-label="Main" className="page">
+      <MobileMenu />
+      <nav aria-label="Main" className="page hidden md:block">
         <ul className="-mx-3 flex flex-wrap pb-1 text-[0.95rem]">
           <li>
             <Link href="/shop" className={navLinkClass}>

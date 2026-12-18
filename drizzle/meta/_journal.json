@@ -78,6 +78,13 @@
       "when": 1797537082470,
       "tag": "0010_expense_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797613375807,
+      "tag": "0011_cashier_counter",
+      "breakpoints": true
     }
   ]
 }

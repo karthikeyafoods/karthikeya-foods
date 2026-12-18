@@ -10,8 +10,8 @@ export const metadata: Metadata = {
 export default function ShopPage({ searchParams }: PageProps<"/shop">) {
   return (
     <div className="page py-12">
-      <h1 className="text-4xl sm:text-5xl">The range</h1>
-      <p className="mt-3 max-w-2xl text-lg text-ink-soft">Andhra podis and pickles, made in small batches.</p>
+      <h1 className="text-4xl sm:text-5xl">Andhra podis &amp; pickles</h1>
+      <p className="mt-3 max-w-2xl text-lg text-ink-soft">For soft idlis, crisp dosas and that last spoonful of curd rice.</p>
       <Suspense fallback={<p className="mt-8 text-ink-soft">Loading products…</p>}>
         <ShopView category={null} searchParams={searchParams} />
       </Suspense>

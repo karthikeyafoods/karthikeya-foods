@@ -13,7 +13,7 @@ export async function POST(request: Request, route: { params: Promise<{ id: stri
   if (!auth.ok) return auth.response;
   const body = await readJson(request);
   if (!body.ok) return body.response;
-  const value = (body.value ?? {}) as { role?: unknown; disabled?: unknown; resetAccess?: unknown; locationIds?: unknown; phone?: unknown };
+  const value = (body.value ?? {}) as { role?: unknown; disabled?: unknown; resetAccess?: unknown; counterId?: string | null; locationIds?: unknown; phone?: unknown };
   const id = (await route.params).id;
   if (!/^[0-9a-f-]{36}$/.test(id)) return errorJson(404, "not_found", "No such team member.");
   if (value.role !== undefined && typeof value.role !== "string") return errorJson(400, "invalid_fields", "Choose one of the current roles.");
@@ -29,6 +29,7 @@ export async function POST(request: Request, route: { params: Promise<{ id: stri
     role: value.role as string | undefined,
     disabled: typeof value.disabled === "boolean" ? value.disabled : undefined,
     resetAccess: value.resetAccess === true,
+    counterId: value.counterId,
     locationIds: value.locationIds as string[] | undefined,
     phone,
   });

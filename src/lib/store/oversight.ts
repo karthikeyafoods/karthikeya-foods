@@ -72,9 +72,11 @@ export async function searchAudit(db: Exec, filters: AuditFilters) {
 }
 
 /** Customers with how many paid orders they have and what they spent, 50 a page. */
-export async function listCustomers(db: Exec, filters: { q?: string | null; page?: number }) {
+export async function listCustomers(db: Exec, filters: { q?: string | null; page?: number }, locations?: string[] | null) {
   const q = filters.q?.trim();
-  const condition = q ? or(ilike(customers.name, like(q)), ilike(customers.email, like(q)), ilike(customers.phone, like(q.replace(/\D/g, "") || q))) : undefined;
+  const scope = locations == null ? undefined : inArray(orders.locationId, locations);
+  const eligible = scope ? inArray(customers.id, db.select({ id: orders.customerId }).from(orders).where(scope)) : undefined;
+  const condition = and(eligible, q ? or(ilike(customers.name, like(q)), ilike(customers.email, like(q)), ilike(customers.phone, like(q.replace(/\D/g, "") || q))) : undefined);
   const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(customers).where(condition);
   const pages = Math.ceil(total / PAGE);
   const page = Math.min(Math.max(1, Math.floor(filters.page ?? 1)), Math.max(pages, 1));
@@ -90,7 +92,7 @@ export async function listCustomers(db: Exec, filters: { q?: string | null; page
       lastOrderAt: sql<string | null>`max(${orders.createdAt})`,
     })
     .from(customers)
-    .leftJoin(orders, eq(orders.customerId, customers.id))
+    .leftJoin(orders, and(eq(orders.customerId, customers.id), scope))
     .where(condition)
     .groupBy(customers.id)
     .orderBy(desc(customers.createdAt))

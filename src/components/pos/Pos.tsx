@@ -548,7 +548,7 @@ function Payments({ total, due, payments, setPayments, canCredit }: { total: num
                 <input className="field !py-1.5" value={reference} onChange={(event) => setReference(event.target.value)} />
               </label>
             ) : (
-              <p className="text-xs text-ink-soft">The whole bill on credit. Enter the customer&apos;s name and mobile.</p>
+              <p className="text-xs text-ink-soft">The whole bill on credit. Use the approved credit account’s registered name and mobile. The available limit applies.</p>
             )}
           </div>
           <button className="btn btn-secondary !py-2">Add {method === "upi" ? "UPI" : method} payment</button>

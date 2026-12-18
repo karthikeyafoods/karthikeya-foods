@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { AddToBasket } from "@/components/AddToBasket";
 import { DeliveryCheck } from "@/components/DeliveryCheck";
 import { FavouriteButton } from "@/components/FavouriteButton";
-import { Emblem } from "@/components/Logo";
+import { ServingImage } from "@/components/ServingImage";
 import { PriceTag } from "@/components/PriceTag";
 import { getPublicProduct, listPublicCatalogue } from "@/lib/catalogue-store";
 import { getDb } from "@/lib/db";
@@ -98,8 +98,8 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
           </div>
         ) : (
           <figure className="flex aspect-square flex-col items-center justify-center gap-4 rounded-3xl bg-ivory-deep">
-            <Emblem size={180} />
-            <figcaption className="text-sm text-ink-soft">Pack photo coming soon</figcaption>
+            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-3xl"><ServingImage slug={product.slug} /></div>
+            <figcaption className="text-sm text-ink-soft">Serving suggestion · Packaging may differ</figcaption>
           </figure>
         )}
 

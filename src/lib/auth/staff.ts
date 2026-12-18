@@ -5,7 +5,7 @@
 import { and, asc, eq, gt, inArray, isNull, ne } from "drizzle-orm";
 import { audit } from "../audit";
 import type { Db } from "../db";
-import { locations, rolePermissions, roles, staffLocations, staffSessions, staffUsers } from "../db/schema";
+import { billingCounters, locations, rolePermissions, roles, staffLocations, staffSessions, staffUsers } from "../db/schema";
 import {
   ALL_PERMISSIONS,
   can,
@@ -55,6 +55,7 @@ export type StaffIdentity = {
   locationScope: LocationScope;
   /** Locations assigned to this person. With scope "all" they may use every location. */
   locationIds: string[];
+  counterId?: string | null;
 };
 
 type Failure = { ok: false; status: number; code: string; message: string };
@@ -71,7 +72,7 @@ export function resolveRoleKey(value: unknown): RoleKey | null {
 type Exec = Pick<Db, "select">;
 
 /** Load what a staff member may do, from the database. */
-export async function staffIdentity(db: Exec, user: Pick<typeof staffUsers.$inferSelect, "id" | "email" | "name" | "role" | "roleKey">): Promise<StaffIdentity> {
+export async function staffIdentity(db: Exec, user: Pick<typeof staffUsers.$inferSelect, "id" | "email" | "name" | "role" | "roleKey" | "counterId">): Promise<StaffIdentity> {
   const roleKey = user.roleKey ?? (user.role ? LEGACY_ROLE_KEY[user.role] : "auditor");
   const [role] = await db.select().from(roles).where(eq(roles.key, roleKey));
   const granted = roleKey === SUPER_ADMIN ? ALL_PERMISSIONS : (await db.select({ permission: rolePermissions.permission }).from(rolePermissions).where(eq(rolePermissions.roleKey, roleKey))).map((row) => row.permission).filter(isPermission);
@@ -88,15 +89,24 @@ export async function staffIdentity(db: Exec, user: Pick<typeof staffUsers.$infe
     roleKey,
     roleName: role?.name ?? roleKey,
     // An archived role keeps nothing.
-    permissions: role && !role.archivedAt ? granted : [],
+    // These central tools have no per-store view. Local staff use Stock by location and POS settlement.
+    permissions: role && !role.archivedAt ? granted.filter((key) => role.locationScope !== "assigned" ||
+      !["reports.aggregate", "reports.full", "finance.manage", "inventory.manage", "fulfilment.dispatch", "orders.cancel", "refunds.approve"].includes(key)) : [],
     locationScope: role?.locationScope === "assigned" ? "assigned" : "all",
+    counterId: user.counterId,
     locationIds: assigned.map((row) => row.id),
   };
 }
 
+export async function validCounter(db: Db, id: unknown, locations: string[]) {
+  if (typeof id !== "string" || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return false;
+  const [row] = await db.select().from(billingCounters).where(eq(billingCounters.id, id));
+  return !!row?.active && locations.includes(row.locationId);
+}
+
 export async function createStaff(
   db: Db,
-  input: { email: string; name: string; role: StaffRole | RoleKey; password: string; temporary?: boolean; phone?: string | null; locationIds?: string[] },
+  input: { email: string; name: string; role: StaffRole | RoleKey; password: string; temporary?: boolean; phone?: string | null; counterId?: string | null; locationIds?: string[] },
   actor: StaffIdentity | { id: string; role: StaffRole } | null,
 ): Promise<StaffIdentity> {
   const roleKey = resolveRoleKey(input.role)!;
@@ -104,7 +114,7 @@ export async function createStaff(
   return db.transaction(async (tx) => {
     const [row] = await tx
       .insert(staffUsers)
-      .values({ email: normaliseEmail(input.email), name: input.name.trim(), role: legacyRoleFor(roleKey), roleKey, phone: input.phone ?? null, passwordHash, passwordResetRequired: input.temporary ?? false })
+      .values({ email: normaliseEmail(input.email), name: input.name.trim(), role: legacyRoleFor(roleKey), roleKey, counterId: input.counterId, phone: input.phone ?? null, passwordHash, passwordResetRequired: input.temporary ?? false })
       .returning();
     for (const locationId of input.locationIds ?? []) {
       await tx.insert(staffLocations).values({ staffId: row.id, locationId, assignedBy: actor?.id ?? null });
@@ -114,7 +124,7 @@ export async function createStaff(
       action: "staff.created",
       entityType: "staff_user",
       entityId: row.id,
-      after: { email: row.email, roleKey, locationIds: input.locationIds ?? [] },
+      after: { email: row.email, roleKey, counterId: input.counterId, locationIds: input.locationIds ?? [] },
     });
     return staffIdentity(tx, row);
   });
@@ -336,6 +346,7 @@ export async function listStaff(db: Db) {
     role: row.role,
     roleKey: row.roleKey ?? (row.role ? LEGACY_ROLE_KEY[row.role] : null),
     phone: row.phone,
+    counterId: row.counterId,
     locationIds: assigned.filter((item) => item.staffId === row.id).map((item) => item.locationId),
     mfaEnabled: row.totpEnabledAt != null,
     passwordResetRequired: row.passwordResetRequired,
@@ -372,7 +383,7 @@ export async function updateStaff(
   db: Db,
   actor: StaffIdentity,
   staffId: string,
-  change: { role?: StaffRole | RoleKey; disabled?: boolean; resetAccess?: boolean; locationIds?: string[]; phone?: string | null },
+  change: { role?: StaffRole | RoleKey; disabled?: boolean; resetAccess?: boolean; counterId?: string | null; locationIds?: string[]; phone?: string | null },
   now = new Date(),
 ): Promise<{ ok: true; temporaryPassword?: string } | Failure> {
   const [user] = await db.select().from(staffUsers).where(eq(staffUsers.id, staffId)).limit(1);
@@ -406,6 +417,11 @@ export async function updateStaff(
     next.roleKey = nextKey;
     next.role = legacyRoleFor(nextKey);
   }
+  if (change.counterId !== undefined) {
+    if (change.counterId !== null && !await validCounter(db, change.counterId, change.locationIds ?? []))
+      return fail(400, "invalid_fields", "Choose a counter in one of the selected stores.");
+    next.counterId = change.counterId;
+  }
   if (change.phone !== undefined) next.phone = change.phone;
   if (change.disabled !== undefined) next.disabledAt = change.disabled ? now : null;
   if (change.resetAccess) {
@@ -434,8 +450,8 @@ export async function updateStaff(
       action: "staff.updated",
       entityType: "staff_user",
       entityId: user.id,
-      before: { roleKey: currentKey, disabled: user.disabledAt != null, locationIds: beforeLocations },
-      after: { roleKey: roleChanges ? nextKey : currentKey, disabled: change.disabled ?? user.disabledAt != null, accessReset: change.resetAccess ?? false, locationIds: change.locationIds ?? beforeLocations },
+      before: { counterId: user.counterId, roleKey: currentKey, disabled: user.disabledAt != null, locationIds: beforeLocations },
+      after: { counterId: change.counterId === undefined ? user.counterId : change.counterId, roleKey: roleChanges ? nextKey : currentKey, disabled: change.disabled ?? user.disabledAt != null, accessReset: change.resetAccess ?? false, locationIds: change.locationIds ?? beforeLocations },
     });
   });
   return { ok: true, temporaryPassword };
