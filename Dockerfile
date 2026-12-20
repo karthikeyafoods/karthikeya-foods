@@ -6,6 +6,11 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # Where product photos are served from (e.g. an S3 bucket behind CloudFront). Inlined at build time.
 ARG NEXT_PUBLIC_MEDIA_BASE_URL=""
 ENV NEXT_PUBLIC_MEDIA_BASE_URL=$NEXT_PUBLIC_MEDIA_BASE_URL
+# The public site address, so link previews (WhatsApp, Facebook, X) on
+# prerendered pages point at the right site. Build stage only; the running
+# server still reads SITE_URL from its own environment.
+ARG SITE_URL=""
+ENV SITE_URL=$SITE_URL
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .

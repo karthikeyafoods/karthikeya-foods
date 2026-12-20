@@ -53,7 +53,7 @@ export function SignIn() {
       <p className="mt-1 text-sm text-ink-soft">Password, then the 6-digit code from your authenticator app.</p>
       <form
         key={step}
-        className="mt-6 grid gap-4 rounded-2xl border border-line bg-white/60 p-5"
+        className="mt-6 grid gap-4 rounded-2xl border border-line bg-white p-5 shadow-[var(--shadow-card)] sm:p-6"
         onSubmit={async (event) => {
           event.preventDefault();
           setBusy(true);

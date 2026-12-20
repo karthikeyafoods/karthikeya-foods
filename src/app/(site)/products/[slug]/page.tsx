@@ -14,19 +14,29 @@ import { getDb } from "@/lib/db";
 import { packAvailability } from "@/lib/store/quote";
 import Image from "next/image";
 import { VegMark } from "@/components/VegMark";
+import { ProductPageSkeleton } from "@/components/Skeletons";
+import { TruckIcon } from "@/components/Icons";
 import { categoryPath, formatWeight, imageUrl, packLines, productPath, singular } from "@/lib/site";
 
 export async function generateMetadata({ params }: PageProps<"/products/[slug]">): Promise<Metadata> {
   await connection();
   const product = await getPublicProduct(await getDb(), (await params).slug);
   if (!product) return { title: "Product not found" };
-  return { title: product.name, description: product.description ?? `${product.name} from Karthikeya Foods.` };
+  const description = product.description ?? `${product.name} from Karthikeya Foods.`;
+  // Only a real product photograph is offered to link previews; otherwise the site's own share card is used.
+  const photo = imageUrl(product.images[0]);
+  return {
+    title: product.name,
+    description,
+    alternates: { canonical: productPath(product.slug) },
+    openGraph: { title: `${product.name} | Karthikeya Foods`, description, url: productPath(product.slug), ...(photo ? { images: [{ url: photo, alt: `${product.name} pack` }] } : {}) },
+  };
 }
 
 /** Stable product URL. Pack QR codes point here, so the slug never changes. */
 export default function ProductPage({ params, searchParams }: PageProps<"/products/[slug]">) {
   return (
-    <Suspense fallback={<div className="page py-12 text-ink-soft">Loading product…</div>}>
+    <Suspense fallback={<ProductPageSkeleton />}>
       <Product params={params} searchParams={searchParams} />
     </Suspense>
   );
@@ -61,17 +71,39 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
   const weight = formatWeight(pack?.weightGrams ?? null);
   const lines = packLines(product.packText);
   const photos = product.images.flatMap((key) => imageUrl(key) ?? []);
+  // Search engines: facts from the catalogue and live stock only (no ratings or reviews).
+  const priced = packs.filter((item) => item.pricePaise != null);
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.name,
+    ...(product.description ? { description: product.description } : {}),
+    ...(photos.length ? { image: photos } : {}),
+    brand: { "@type": "Brand", name: "Karthikeya Foods" },
+    ...(priced.length
+      ? {
+          offers: priced.map((item) => ({
+            "@type": "Offer",
+            sku: item.sku,
+            priceCurrency: "INR",
+            price: ((item.pricePaise ?? 0) / 100).toFixed(2),
+            availability: item.sellable && item.available > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+          })),
+        }
+      : {}),
+  };
 
   return (
     <div className="page py-8 sm:py-12">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       <nav aria-label="Breadcrumb" className="text-sm">
-        <ol className="flex flex-wrap items-center gap-1 text-ink-soft">
+        <ol className="flex flex-wrap items-center gap-2 text-ink-soft">
           <li>
             <Link href="/shop" className="inline-flex min-h-12 items-center hover:text-burgundy hover:underline">
               Shop
             </Link>
           </li>
-          <li aria-hidden="true">/</li>
+          <li aria-hidden="true" className="text-gold">/</li>
           {product.categorySlug && product.categoryName && (
             <>
               <li>
@@ -79,7 +111,7 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
                   {product.categoryName}
                 </Link>
               </li>
-              <li aria-hidden="true">/</li>
+              <li aria-hidden="true" className="text-gold">/</li>
             </>
           )}
           <li aria-current="page" className="text-ink">
@@ -88,9 +120,9 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
         </ol>
       </nav>
 
-      <div className="mt-4 grid gap-8 md:grid-cols-2 md:gap-12">
+      <div className="mt-4 grid gap-8 md:grid-cols-2 md:items-start md:gap-12">
         {photos.length ? (
-          <div className="grid gap-3">
+          <div className="grid gap-3 md:sticky md:top-36">
             {photos.slice(0, 4).map((src, index) => (
               <div key={src} className="relative aspect-square overflow-hidden rounded-3xl bg-ivory-deep">
                 <Image src={src} alt={index === 0 ? `${product.name} pack` : ""} fill unoptimized className="object-cover" sizes="(min-width: 768px) 50vw, 100vw" />
@@ -98,9 +130,11 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
             ))}
           </div>
         ) : (
-          <figure className="flex aspect-square flex-col items-center justify-center gap-4 rounded-3xl bg-ivory-deep">
-            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-3xl"><ServingImage slug={product.slug} /></div>
-            <figcaption className="text-sm text-ink-soft">Serving suggestion · Packaging may differ</figcaption>
+          <figure className="fade-up md:sticky md:top-36">
+            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-3xl shadow-[var(--shadow-lift)] ring-1 ring-inset ring-gold/30">
+              <ServingImage slug={product.slug} sizes="(min-width: 768px) 50vw, 100vw" priority />
+            </div>
+            <figcaption className="mt-3 text-center text-sm text-ink-soft">Serving suggestion · Packaging may differ</figcaption>
           </figure>
         )}
 
@@ -109,17 +143,18 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
             {product.vegType && <VegMark type={product.vegType} size={18} />}
             {product.categoryName ? singular(product.categoryName) : null}
           </p>
-          <h1 className="mt-2 text-4xl sm:text-5xl">{product.name}</h1>
+          <h1 className="mt-2 text-4xl sm:text-[3.25rem]">{product.name}</h1>
           {product.nameTe && (
             <p lang="te" className="mt-1 text-2xl text-ink-soft">
               {product.nameTe}
             </p>
           )}
           {weight && <p className="mt-2 text-lg text-ink-soft">{weight} pack</p>}
-          <div className="mt-5">{pack && <PriceTag variant={pack} size="lg" />}</div>
+          <div className="mt-6 rounded-2xl border border-line bg-white/70 p-4 shadow-[var(--shadow-card)] sm:p-5">
+          <div>{pack && <PriceTag variant={pack} size="lg" />}</div>
           <p className="mt-1 text-sm text-ink-soft">MRP inclusive of all taxes.</p>
 
-          <div className="mt-6">
+          <div className="mt-5 border-t border-line pt-5">
             <AddToBasket name={product.name} slug={product.slug} packs={packs} />
             {alternatives.length > 0 && (
               <div className="mt-4 rounded-2xl bg-ivory-deep p-4">
@@ -137,12 +172,16 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
             )}
             <FavouriteButton slug={product.slug} />
           </div>
+          </div>
 
-          <div className="mt-6">
+          <div className="mt-5">
+            <p className="mb-2 flex items-center gap-2 text-sm font-semibold text-green">
+              <TruckIcon className="h-5 w-5" /> Delivery to your door
+            </p>
             <DeliveryCheck action={productPath(product.slug)} pin={pin} />
           </div>
 
-          {product.description && <p className="mt-8 text-lg">{product.description}</p>}
+          {product.description && <p className="mt-8 text-lg leading-relaxed">{product.description}</p>}
           {product.descriptionTe && (
             <p lang="te" className="mt-3 text-lg">
               {product.descriptionTe}
@@ -232,7 +271,7 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
 function Detail({ term, children }: { term: string; children: React.ReactNode }) {
   return (
     <div className="grid gap-1 py-4 sm:grid-cols-[9rem_1fr]">
-      <dt className="font-semibold">{term}</dt>
+      <dt className="text-sm font-semibold uppercase tracking-wide text-ink">{term}</dt>
       <dd className="text-ink-soft">{children}</dd>
     </div>
   );

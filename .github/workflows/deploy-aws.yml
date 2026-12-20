@@ -9,6 +9,7 @@
 #   ECR_REPOSITORY        e.g. karthikeya-foods
 #   APPRUNNER_SERVICE_ARN the App Runner service for this environment
 #   MEDIA_BASE_URL        where product photos are served (CloudFront URL), optional
+#   SITE_URL              this environment's public https address, for link previews
 #
 # Rollback: run this workflow again with image_tag set to an earlier tag
 # (a commit SHA that was deployed before); the environment tag moves back. Database migrations are additive,
@@ -54,7 +55,7 @@ jobs:
         if: ${{ inputs.image_tag == '' }}
         run: |
           IMAGE="${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${TAG}"
-          docker build --build-arg NEXT_PUBLIC_MEDIA_BASE_URL="${{ vars.MEDIA_BASE_URL }}" --build-arg DB_CA_BUNDLE_URL=https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -t "$IMAGE" .
+          docker build --build-arg NEXT_PUBLIC_MEDIA_BASE_URL="${{ vars.MEDIA_BASE_URL }}" --build-arg SITE_URL="${{ vars.SITE_URL }}" --build-arg DB_CA_BUNDLE_URL=https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -t "$IMAGE" .
           docker push "$IMAGE"
       - name: Move the environment tag to this image and deploy
         # The App Runner service is set up once to run <repository>:<environment>
