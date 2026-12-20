@@ -45,8 +45,11 @@ export function AddToBasket({ name, slug, packs }: { name: string; slug: string;
           <legend className="label">Pack</legend>
           <div className="flex flex-wrap gap-2">
             {buyable.map((item) => (
-              <label key={item.sku} className="flex min-h-12 cursor-pointer items-center gap-2 rounded-full border border-line px-4 has-[:checked]:border-burgundy">
-                <input type="radio" name="pack" value={item.sku} checked={sku === item.sku} onChange={() => setSku(item.sku)} />
+              <label
+                key={item.sku}
+                className="flex min-h-12 cursor-pointer items-center gap-2 rounded-full border-[1.5px] border-line bg-white px-4 font-semibold transition-colors hover:border-gold has-[:checked]:border-burgundy has-[:checked]:bg-burgundy-tint has-[:checked]:text-burgundy has-[:focus-visible]:outline has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-gold"
+              >
+                <input type="radio" name="pack" value={item.sku} checked={sku === item.sku} onChange={() => setSku(item.sku)} className="accent-burgundy" />
                 {item.label} · {formatInr(item.pricePaise)}
               </label>
             ))}
@@ -66,14 +69,15 @@ export function AddToBasket({ name, slug, packs }: { name: string; slug: string;
             ))}
           </select>
         </div>
-        <button type="submit" className="btn btn-primary">
+        <button type="submit" className="btn btn-primary flex-1 sm:flex-none sm:px-8">
           Add to basket
         </button>
       </div>
-      {pack && pack.available <= 5 && <p className="text-sm text-burgundy">Only {pack.available} left.</p>}
+      {pack && pack.available <= 5 && <p className="text-sm font-semibold text-burgundy">Only {pack.available} left.</p>}
       <p role="status" className="min-h-6 text-sm">
         {added && (
-          <span className="text-green">
+          <span key={added + quantity} className="fade-up inline-flex flex-wrap items-center gap-x-2 rounded-xl bg-green-tint px-3 py-2 text-green">
+            <span aria-hidden="true">✓</span>
             {added}{" "}
             <Link href="/basket" className="font-semibold underline">
               View basket

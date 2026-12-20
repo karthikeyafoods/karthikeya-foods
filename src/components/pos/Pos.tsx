@@ -95,7 +95,7 @@ function Till({ staff }: { staff: Staff }) {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="border-b border-line bg-burgundy text-ivory print:hidden">
+      <header className="border-b-2 border-gold/70 bg-burgundy text-ivory print:hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
           <div className="flex items-center gap-3">
             <Link href="/staff" className="font-serif text-lg text-ivory no-underline">
@@ -123,7 +123,7 @@ function Till({ staff }: { staff: Staff }) {
                     type="button"
                     aria-pressed={view === key}
                     onClick={() => setView(key)}
-                    className={`rounded-full px-3 py-1 ${view === key ? "bg-ivory text-burgundy" : "border border-ivory/50 text-ivory"}`}
+                    className={`min-h-10 rounded-full px-4 font-semibold transition-colors ${view === key ? "bg-ivory text-burgundy" : "border border-ivory/50 text-ivory hover:bg-ivory/15"}`}
                   >
                     {name}
                   </button>
@@ -308,13 +308,13 @@ function Sell({ session, reload }: { session: Session; reload: () => void }) {
                 type="button"
                 onClick={() => add(item)}
                 disabled={item.inStock === 0}
-                className="grid h-full w-full gap-1 rounded-xl border border-line bg-white/70 p-3 text-left hover:border-burgundy disabled:opacity-50"
+                className="grid h-full min-h-24 w-full gap-1 rounded-xl border border-line bg-white p-3 text-left shadow-sm transition-[border-color,transform] duration-100 hover:border-burgundy active:scale-[0.98] active:border-burgundy disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
               >
                 <span className="font-semibold leading-tight">{item.name}</span>
                 {item.nameTe ? <span lang="te" className="text-sm text-ink-soft">{item.nameTe}</span> : null}
                 <span className="text-sm text-ink-soft">{item.label ?? `${item.weightGrams} g`}</span>
-                <span className="flex items-center justify-between">
-                  <strong>{rupees(item.pricePaise)}</strong>
+                <span className="flex items-center justify-between gap-1">
+                  <strong className="text-lg">{rupees(item.pricePaise)}</strong>
                   <Pill tone={item.inStock === 0 ? "bad" : item.inStock < 5 ? "warn" : "good"}>{item.inStock === 0 ? "None on shelf" : `${item.inStock} on shelf`}</Pill>
                 </span>
               </button>
@@ -367,7 +367,7 @@ function Sell({ session, reload }: { session: Session; reload: () => void }) {
         ) : null}
       </section>
 
-      <section aria-label="Bill" className="grid content-start gap-3 rounded-2xl border border-line bg-white/70 p-3 sm:p-4">
+      <section aria-label="Bill" className="grid content-start gap-3 rounded-2xl border border-line bg-white p-3 shadow-[var(--shadow-card)] sm:p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xl">Bill {heldId ? <Pill tone="warn">resumed</Pill> : null}</h2>
           {cart.length ? (
@@ -395,16 +395,16 @@ function Sell({ session, reload }: { session: Session; reload: () => void }) {
                 <strong>{line.item ? rupees(line.item.pricePaise * line.quantity - line.discountPaise) : "—"}</strong>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <button type="button" aria-label={`One less ${line.sku}`} className="h-9 w-9 rounded-full border border-line" onClick={() => setLine(line.sku, { quantity: line.quantity - 1 })}>
+                <button type="button" aria-label={`One less ${line.item?.name ?? line.sku}`} className="h-11 w-11 rounded-full border border-line text-lg font-semibold hover:border-burgundy active:bg-burgundy-tint" onClick={() => setLine(line.sku, { quantity: line.quantity - 1 })}>
                   −
                 </button>
-                <span aria-live="polite" className="w-8 text-center">
+                <span aria-live="polite" className="w-8 text-center text-lg font-semibold">
                   {line.quantity}
                 </span>
                 <button
                   type="button"
-                  aria-label={`One more ${line.sku}`}
-                  className="h-9 w-9 rounded-full border border-line"
+                  aria-label={`One more ${line.item?.name ?? line.sku}`}
+                  className="h-11 w-11 rounded-full border border-line text-lg font-semibold hover:border-burgundy active:bg-burgundy-tint"
                   onClick={() => (line.item && line.quantity + 1 > line.item.inStock ? setMessage({ tone: "error", text: `Only ${line.item.inStock} on the shelf.` }) : setLine(line.sku, { quantity: line.quantity + 1 }))}
                 >
                   +
@@ -426,21 +426,21 @@ function Sell({ session, reload }: { session: Session; reload: () => void }) {
         </ul>
         {cart.length ? (
           <>
-            <p className="flex justify-between text-xl">
-              <span>Total</span>
-              <strong>{rupees(total)}</strong>
+            <p className="flex items-baseline justify-between rounded-xl bg-ivory px-3 py-2">
+              <span className="text-lg font-semibold">Total</span>
+              <strong className="font-serif text-3xl font-normal text-burgundy">{rupees(total)}</strong>
             </p>
             <p className="text-xs text-ink-soft">Prices include GST.</p>
             <Payments total={total} due={open} payments={payments} setPayments={setPayments} canCredit={session.canManage} />
             {payments.some((p) => p.method === "credit") || session.canManage ? (
               <div className="grid gap-2 sm:grid-cols-2">
-                <input className="field" placeholder="Customer name (optional)" value={customer.name} onChange={(event) => setCustomer({ ...customer, name: event.target.value })} />
-                <input className="field" placeholder="Mobile (optional)" inputMode="tel" value={customer.phone} onChange={(event) => setCustomer({ ...customer, phone: event.target.value })} />
+                <input className="field" aria-label="Customer name (optional)" placeholder="Customer name (optional)" autoComplete="off" value={customer.name} onChange={(event) => setCustomer({ ...customer, name: event.target.value })} />
+                <input className="field" aria-label="Customer mobile (optional)" placeholder="Mobile (optional)" inputMode="tel" autoComplete="off" value={customer.phone} onChange={(event) => setCustomer({ ...customer, phone: event.target.value })} />
               </div>
             ) : null}
             {change > 0 ? <Notice tone="info">Change to give: {rupees(change)}</Notice> : null}
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="btn btn-primary flex-1" disabled={busy || due !== 0 || payments.some((p) => p.status === "pending")} onClick={complete}>
+              <button type="button" className={`btn flex-1 text-lg ${due === 0 ? "!bg-green text-ivory hover:!bg-green/90" : "btn-primary"}`} disabled={busy || due !== 0 || payments.some((p) => p.status === "pending")} onClick={complete}>
                 {busy ? "Completing…" : due === 0 ? "Complete bill" : due > 0 ? `${rupees(due)} still to pay` : `Paid ${rupees(-due)} too much`}
               </button>
               <button
@@ -490,10 +490,10 @@ function Payments({ total, due, payments, setPayments, canCredit }: { total: num
               <span className="flex gap-1">
                 {p.status === "pending" ? (
                   <>
-                    <button type="button" className="rounded-full bg-green px-3 py-1 text-ivory" onClick={() => update(index, { status: "confirmed" })}>
+                    <button type="button" className="min-h-10 rounded-full bg-green px-4 font-semibold text-ivory" onClick={() => update(index, { status: "confirmed" })}>
                       Received
                     </button>
-                    <button type="button" className="rounded-full border border-burgundy px-3 py-1 text-burgundy" onClick={() => update(index, { status: "failed" })}>
+                    <button type="button" className="min-h-10 rounded-full border border-burgundy px-4 font-semibold text-burgundy" onClick={() => update(index, { status: "failed" })}>
                       Failed
                     </button>
                   </>
@@ -527,23 +527,23 @@ function Payments({ total, due, payments, setPayments, canCredit }: { total: num
         >
           <div role="radiogroup" aria-label="Payment method" className="flex flex-wrap gap-1">
             {methods.map((m) => (
-              <button key={m} type="button" role="radio" aria-checked={method === m} onClick={() => setMethod(m)} className={`rounded-full px-3 py-1.5 text-sm ${method === m ? "bg-burgundy text-ivory" : "border border-line bg-white"}`}>
+              <button key={m} type="button" role="radio" aria-checked={method === m} onClick={() => setMethod(m)} className={`min-h-11 flex-1 rounded-full px-3 text-sm font-semibold transition-colors ${method === m ? "bg-burgundy text-ivory" : "border border-line bg-white hover:border-burgundy"}`}>
                 {m === "upi" ? "UPI" : m[0].toUpperCase() + m.slice(1)}
               </button>
             ))}
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <label className="grid gap-1 text-xs">
+            <label className="grid gap-1 text-xs font-semibold">
               Amount (₹)
               <input className="field !py-1.5" inputMode="decimal" placeholder={(due / 100).toFixed(2)} value={amount} onChange={(event) => setAmount(event.target.value)} />
             </label>
             {method === "cash" ? (
-              <label className="grid gap-1 text-xs">
+              <label className="grid gap-1 text-xs font-semibold">
                 Cash given (₹)
                 <input className="field !py-1.5" inputMode="decimal" value={tendered} onChange={(event) => setTendered(event.target.value)} />
               </label>
             ) : method === "upi" || method === "card" ? (
-              <label className="grid gap-1 text-xs">
+              <label className="grid gap-1 text-xs font-semibold">
                 Reference (optional)
                 <input className="field !py-1.5" value={reference} onChange={(event) => setReference(event.target.value)} />
               </label>

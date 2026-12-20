@@ -3,17 +3,43 @@ import { DM_Serif_Text, Inter, Noto_Sans_Telugu } from "next/font/google";
 import "./globals.css";
 
 const dmSerif = DM_Serif_Text({ variable: "--font-dm-serif", subsets: ["latin"], weight: "400", style: ["normal", "italic"] });
-const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
-const notoTelugu = Noto_Sans_Telugu({ variable: "--font-noto-telugu", subsets: ["telugu"], weight: ["400", "600"] });
+const inter = Inter({ variable: "--font-inter", subsets: ["latin"], display: "swap" });
+const notoTelugu = Noto_Sans_Telugu({ variable: "--font-noto-telugu", subsets: ["telugu"], weight: ["400", "600"], display: "swap" });
+
+const DESCRIPTION = "Andhra podis and pickles in small batches. A spoonful of Andhra. ప్రతి ముద్దలో మన ఇంటి రుచి";
+
+/**
+ * Social previews need absolute URLs. SITE_URL is the public origin; the
+ * deploy build passes it so prerendered pages carry the right address.
+ */
+function siteOrigin(): URL {
+  try {
+    return new URL(process.env.SITE_URL || "http://localhost:3000");
+  } catch {
+    return new URL("http://localhost:3000");
+  }
+}
 
 export const metadata: Metadata = {
-  title: { default: "Karthikeya Foods | Andhra podis and pickles", template: "%s | Karthikeya Foods" },
-  description: "Andhra podis and pickles in small batches. A spoonful of Andhra.",
-  icons: { icon: "/brand/emblem.svg" },
+  metadataBase: siteOrigin(),
+  applicationName: "Karthikeya Foods",
+  title: { default: "Karthikeya Foods | A spoonful of Andhra", template: "%s | Karthikeya Foods" },
+  description: DESCRIPTION,
+  icons: { icon: "/brand/emblem.svg", apple: "/brand/emblem.svg" },
+  openGraph: {
+    type: "website",
+    siteName: "Karthikeya Foods",
+    locale: "en_IN",
+    title: "Karthikeya Foods | A spoonful of Andhra",
+    description: DESCRIPTION,
+  },
+  twitter: { card: "summary_large_image", title: "Karthikeya Foods | A spoonful of Andhra", description: DESCRIPTION },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
   themeColor: "#70272B",
+  colorScheme: "light",
   width: "device-width",
   initialScale: 1,
 };

@@ -173,7 +173,7 @@ export function Notice({ tone = "info", children }: { tone?: "info" | "error" | 
     ok: "border-green bg-green-tint text-green",
   }[tone];
   return (
-    <p role={tone === "error" ? "alert" : "status"} className={`rounded-lg border px-3 py-2 text-sm ${styles}`}>
+    <p role={tone === "error" ? "alert" : "status"} className={`fade-up rounded-lg border border-l-4 px-3 py-2 text-sm ${styles}`}>
       {children}
     </p>
   );
@@ -186,7 +186,7 @@ export function Pill({ children, tone = "plain" }: { children: ReactNode; tone?:
 
 export function Panel({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
   return (
-    <section className="rounded-2xl border border-line bg-white/60 p-4 sm:p-5">
+    <section className="rounded-2xl border border-line bg-white/80 p-4 shadow-[var(--shadow-card)] sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl">{title}</h2>
         {actions}
@@ -198,7 +198,15 @@ export function Panel({ title, children, actions }: { title: string; children: R
 
 export function Loading({ state }: { state: { loading: boolean; error: string | null } }) {
   if (state.error) return <Notice tone="error">{state.error}</Notice>;
-  if (state.loading) return <p className="text-sm text-ink-soft">Loading…</p>;
+  if (state.loading)
+    return (
+      <div role="status" className="grid gap-2" aria-live="polite">
+        <span className="sr-only">Loading…</span>
+        <div aria-hidden="true" className="skeleton h-4 w-2/3" />
+        <div aria-hidden="true" className="skeleton h-4 w-1/2" />
+        <div aria-hidden="true" className="skeleton h-4 w-3/5" />
+      </div>
+    );
   return null;
 }
 

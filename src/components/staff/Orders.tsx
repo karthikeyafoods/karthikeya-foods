@@ -30,7 +30,11 @@ export function Today() {
   const [soon] = useState(() => new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
   return (
     <div className="grid gap-6">
-      <h1 className="text-3xl">Today</h1>
+      <div>
+        <p className="eyebrow">Dashboard</p>
+        <h1 className="mt-1 text-3xl sm:text-4xl">Today</h1>
+        <p className="mt-1 text-sm text-ink-soft">{new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" })}</p>
+      </div>
       {local && can("locations.view") && <Panel title="Your stores">
         <div className="flex flex-wrap gap-3"><Link className="btn btn-primary" href="/staff/stock">Stock by location</Link>
         {can("pos.bill") && <Link className="btn btn-secondary" href="/pos">Store billing</Link>}</div>
@@ -39,12 +43,18 @@ export function Today() {
         <Panel title="Order queues">
           <Loading state={orders} />
           {orders.data ? (
-            <ul className="grid gap-3 sm:grid-cols-4">
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {(Object.keys(QUEUE_LABELS) as Array<keyof Counts>).map((queue) => (
                 <li key={queue}>
-                  <Link href={`/staff/orders?queue=${queue}`} className="block rounded-xl border border-line bg-ivory p-4 no-underline hover:border-gold">
-                    <span className="block text-3xl text-burgundy">{orders.data!.counts[queue]}</span>
-                    <span className="text-sm text-ink">{QUEUE_LABELS[queue]}</span>
+                  <Link
+                    href={`/staff/orders?queue=${queue}`}
+                    className={`group block rounded-xl border bg-ivory p-4 no-underline transition-all hover:-translate-y-0.5 hover:border-gold hover:shadow-[var(--shadow-card)] ${orders.data!.counts[queue] > 0 ? "border-gold/70 border-l-4 border-l-burgundy" : "border-line"}`}
+                  >
+                    <span className="block font-serif text-4xl text-burgundy">{orders.data!.counts[queue]}</span>
+                    <span className="mt-1 flex items-center justify-between text-sm font-medium text-ink">
+                      {QUEUE_LABELS[queue]}
+                      <span aria-hidden="true" className="text-gold-ink transition-transform group-hover:translate-x-0.5">→</span>
+                    </span>
                   </Link>
                 </li>
               ))}
@@ -54,29 +64,35 @@ export function Today() {
       ) : null}
       {can("inventory.manage") && lots.data ? (
         <Panel title="Stock to look at">
-          <ul className="grid gap-1 text-sm">
-            <li>{lots.data.lots.filter((lot) => lot.state === "unreleased" && lot.onHand > 0).length} lots waiting to be released</li>
-            <li>{lots.data.lots.filter((lot) => lot.state === "held").length} lots on hold</li>
-            <li>{lots.data.lots.filter((lot) => lot.state === "released" && lot.onHand > 0 && lot.bestBefore <= soon).length} released lots within 30 days of best-before</li>
+          <ul className="grid gap-3 sm:grid-cols-3">
+            {[
+              [lots.data.lots.filter((lot) => lot.state === "unreleased" && lot.onHand > 0).length, "lots waiting to be released"],
+              [lots.data.lots.filter((lot) => lot.state === "held").length, "lots on hold"],
+              [lots.data.lots.filter((lot) => lot.state === "released" && lot.onHand > 0 && lot.bestBefore <= soon).length, "released lots within 30 days of best-before"],
+            ].map(([count, text]) => (
+              <li key={text} className="flex items-baseline gap-2 rounded-xl bg-ivory p-3 text-sm">
+                <strong className={`font-serif text-2xl font-normal ${Number(count) > 0 ? "text-burgundy" : "text-ink-soft"}`}>{count}</strong>
+                <span>{text}</span>
+              </li>
+            ))}
           </ul>
-          <Link href="/staff/inventory" className="mt-2 inline-block text-sm">
-            Open inventory
+          <Link href="/staff/inventory" className="mt-3 inline-flex min-h-10 items-center text-sm font-semibold text-burgundy underline underline-offset-4">
+            Open inventory →
           </Link>
         </Panel>
       ) : null}
       {can("reports.aggregate") ? (
         <Panel title="Results">
-          <Link href="/staff/reports" className="text-sm">
-            Open sales, margin and campaign reports
-          </Link>
-          {can("finance.manage") ? (
-            <>
-              {" · "}
-              <Link href="/staff/finance" className="text-sm">
+          <div className="flex flex-wrap gap-3">
+            <Link href="/staff/reports" className="btn btn-secondary !min-h-11 !py-2 text-sm">
+              Sales, margin and campaign reports
+            </Link>
+            {can("finance.manage") ? (
+              <Link href="/staff/finance" className="btn btn-secondary !min-h-11 !py-2 text-sm">
                 Payouts, invoices and costs
               </Link>
-            </>
-          ) : null}
+            ) : null}
+          </div>
         </Panel>
       ) : null}
       {!can("locations.view") && !can("orders.view") && !can("reports.aggregate") ? <Notice>Use the menu above for the screens your role can open.</Notice> : null}

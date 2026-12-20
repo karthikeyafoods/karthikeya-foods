@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/client/basket";
 import { can, type Permission } from "@/lib/roles";
 import { StaffContext, type Staff } from "./kit";
+import { Emblem } from "@/components/Logo";
 
 type NavItem = { href: string; label: string; permission?: Permission };
 
@@ -75,7 +76,13 @@ export function StaffShell({ children }: { children: ReactNode }) {
     });
   }, [router]);
 
-  if (!staff) return <p className="page py-16 text-ink-soft">Checking your session…</p>;
+  if (!staff)
+    return (
+      <p role="status" className="page flex items-center gap-3 py-16 text-ink-soft">
+        <span aria-hidden="true" className="h-5 w-5 animate-spin rounded-full border-2 border-gold border-t-transparent" />
+        Checking your session…
+      </p>
+    );
   const groups = NAV.map((section) => ({ ...section, items: section.items.filter((item) => !item.permission || can(staff, item.permission)) })).filter((section) => section.items.length);
   const isActive = (href: string) => (href === "/staff" ? pathname === "/staff" : pathname === href || pathname.startsWith(href + "/"));
   const current = groups.flatMap((section) => section.items).find((item) => isActive(item.href));
@@ -83,14 +90,14 @@ export function StaffShell({ children }: { children: ReactNode }) {
     <nav aria-label="Administration" className="grid gap-4">
       {groups.map((section) => (
         <div key={section.group}>
-          <p className="px-3 text-xs font-semibold uppercase tracking-wide text-ink-soft">{section.group}</p>
+          <p className="px-3 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-gold-ink">{section.group}</p>
           <ul className="mt-1 grid gap-0.5">
             {section.items.map((item) => (
               <li key={item.href}>
                 <Link
                   href={item.href}
                   aria-current={isActive(item.href) ? "page" : undefined}
-                  className={`block rounded-lg px-3 py-1.5 text-sm no-underline ${isActive(item.href) ? "bg-burgundy text-ivory" : "text-ink hover:bg-cream"}`}
+                  className={`block rounded-lg px-3 py-2 text-sm no-underline transition-colors ${isActive(item.href) ? "bg-burgundy font-semibold text-ivory shadow-sm" : "text-ink hover:bg-cream hover:text-burgundy"}`}
                 >
                   {item.label}
                 </Link>
@@ -103,21 +110,26 @@ export function StaffShell({ children }: { children: ReactNode }) {
   );
   return (
     <StaffContext.Provider value={staff}>
-      <header className="border-b border-line bg-burgundy text-ivory">
-        <div className="page flex flex-wrap items-center justify-between gap-3 py-3">
-          <Link href="/staff" className="font-serif text-xl text-ivory no-underline">
-            Karthikeya Foods <span className="text-sm text-gold-soft">staff</span>
+      <header className="sticky top-0 z-30 border-b-2 border-gold/70 bg-burgundy text-ivory">
+        <div className="page flex flex-wrap items-center justify-between gap-3 py-2.5">
+          <Link href="/staff" className="flex items-center gap-2.5 font-serif text-xl text-ivory no-underline">
+            <span className="grid h-10 w-10 place-items-center rounded-full bg-ivory">
+              <Emblem size={32} />
+            </span>
+            <span>
+              Karthikeya Foods <span className="ml-1 rounded-full bg-ivory/15 px-2 py-0.5 align-middle font-sans text-xs font-semibold uppercase tracking-wider text-gold-soft">staff</span>
+            </span>
           </Link>
           <div className="flex items-center gap-3 text-sm">
-            <span>
-              {staff.name} · <span>{staff.roleName}</span>
+            <span className="hidden sm:inline">
+              {staff.name} · <span className="text-gold-soft">{staff.roleName}</span>
             </span>
-            <Link href="/staff/password" className="text-ivory underline">
+            <Link href="/staff/password" className="text-ivory underline underline-offset-4">
               Password
             </Link>
             <button
               type="button"
-              className="rounded-full border border-ivory/60 px-3 py-1 text-ivory"
+              className="min-h-10 rounded-full border border-ivory/60 px-4 text-ivory transition-colors hover:bg-ivory hover:text-burgundy"
               onClick={async () => {
                 await api("/api/staff/session", { method: "DELETE" });
                 router.replace("/staff/sign-in");
@@ -130,11 +142,14 @@ export function StaffShell({ children }: { children: ReactNode }) {
       </header>
       <div className="page flex-1 py-4 lg:grid lg:grid-cols-[14rem_1fr] lg:gap-8 lg:py-8">
         {/* Phones and tablets: the menu folds away above the page. */}
-        <details className="mb-4 rounded-xl border border-line bg-ivory lg:hidden">
-          <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Menu{current ? ` · ${current.label}` : ""}</summary>
-          <div className="px-1 pb-3">{menu}</div>
+        <details className="kf-menu mb-4 rounded-xl border border-line bg-white/70 lg:hidden">
+          <summary className="flex min-h-12 cursor-pointer items-center gap-2 px-4 text-sm font-semibold">
+            <span aria-hidden="true">☰</span>Menu{current ? ` · ${current.label}` : ""}</summary>
+          <div className="kf-menu-panel px-1 pb-3">{menu}</div>
         </details>
-        <aside className="hidden lg:block">{menu}</aside>
+        <aside className="hidden lg:block">
+          <div className="sticky top-24 max-h-[calc(100dvh-7rem)] overflow-y-auto pb-6 pr-1">{menu}</div>
+        </aside>
         <main id="main" className="min-w-0 [&_.grid>*]:min-w-0">
           {current ? children : (
             <section role="alert" className="rounded-2xl border border-line bg-white p-6">

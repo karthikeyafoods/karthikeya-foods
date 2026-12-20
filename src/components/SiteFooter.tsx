@@ -14,14 +14,20 @@ const LINKS = [
 
 export function SiteFooter() {
   return (
-    <footer className="mt-12 border-t border-line bg-ivory-deep">
-      <div className="page grid gap-10 py-12 md:grid-cols-[auto_1fr] md:items-start">
-        <FullLogo width={150} />
+    <footer className="mt-12 border-t-2 border-gold/60 bg-ivory-deep">
+      <div className="page grid gap-10 py-12 md:grid-cols-[auto_1fr] md:items-start md:gap-16">
+        <div className="flex flex-col items-start gap-3">
+          <FullLogo width={150} />
+          <p className="font-serif text-xl text-burgundy">A spoonful of Andhra.</p>
+          <p lang="te" className="text-ink-soft">
+            ప్రతి ముద్దలో మన ఇంటి రుచి
+          </p>
+        </div>
         <nav aria-label="Footer">
           <ul className="grid grid-cols-1 gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
             {LINKS.map((link) => (
               <li key={link.href}>
-                <Link href={link.href} className="flex min-h-12 items-center text-ink hover:text-burgundy hover:underline">
+                <Link href={link.href} className="flex min-h-12 items-center text-ink underline-offset-4 transition-colors hover:text-burgundy hover:underline">
                   {link.label}
                 </Link>
               </li>
