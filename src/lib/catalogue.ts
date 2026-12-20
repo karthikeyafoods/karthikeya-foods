@@ -1,3 +1,5 @@
+import { PODI_SHELF_LIFE_DAYS, PODI_STORAGE } from "./business";
+
 export type Category = "podi" | "pickle";
 export type PublishState = "draft" | "published";
 
@@ -14,6 +16,7 @@ export type Variant = {
   allergens: string[];
   ingredients: string | null;
   storage: string | null;
+  shelfLifeDays: number | null;
   publishState: PublishState;
   plannedPacks: number | null;
 };
@@ -72,6 +75,25 @@ function variant(input: Variant): Variant {
   return input;
 }
 
+/**
+ * Podi ingredients, heaviest first, confirmed by the owner (Dec 2026): groundnut oil in every podi,
+ * no asafoetida (hing), no preservatives. Groundnut oil means every podi declares peanuts.
+ */
+export const PODI_LABELS: Record<string, { ingredients: string; allergens: string[] }> = {
+  "KF-PALLI-100": { ingredients: "Roasted peanuts, dry red chillies, garlic, cumin, groundnut oil, salt", allergens: ["peanuts"] },
+  "KF-HORSE-100": { ingredients: "Horse gram, dry red chillies, cumin, garlic, curry leaves, groundnut oil, salt", allergens: ["peanuts"] },
+  "KF-IDLI-100": { ingredients: "Bengal gram (chana dal), black gram (urad dal), dry red chillies, garlic, cumin, groundnut oil, salt", allergens: ["peanuts"] },
+  "KF-COCONUT-100": { ingredients: "Dry coconut, roasted gram (putnalu), dry red chillies, garlic, cumin, groundnut oil, salt", allergens: ["peanuts"] },
+  "KF-KARI-100": { ingredients: "Curry leaves, Bengal gram, black gram, dry red chillies, garlic, tamarind, cumin, groundnut oil, salt", allergens: ["peanuts"] },
+  "KF-MORINGA-100": { ingredients: "Moringa leaves, Bengal gram, black gram, dry red chillies, garlic, cumin, groundnut oil, salt", allergens: ["peanuts"] },
+  "KF-NUVVULA-100": { ingredients: "Sesame seeds, dry red chillies, garlic, cumin, groundnut oil, salt", allergens: ["sesame", "peanuts"] },
+  "KF-USIRI-100": { ingredients: "Amla (Indian gooseberry), dry red chillies, fenugreek, mustard, groundnut oil, salt", allergens: ["peanuts"] },
+  "KF-KANDI-100": { ingredients: "Toor dal, Bengal gram, dry red chillies, cumin, garlic, groundnut oil, salt", allergens: ["peanuts"] },
+  "KF-AVASA-100": { ingredients: "Flax seeds, dry red chillies, garlic, cumin, groundnut oil, salt", allergens: ["peanuts"] },
+  "KF-PESARA-100": { ingredients: "Green gram (moong dal), dry red chillies, cumin, garlic, groundnut oil, salt", allergens: ["peanuts"] },
+  "KF-KAKARA-100": { ingredients: "Dried bitter gourd, Bengal gram, black gram, dry red chillies, garlic, tamarind, cumin, groundnut oil, salt", allergens: ["peanuts"] },
+};
+
 const pendingPodi = (
   input: Pick<Variant, "sku" | "slug" | "name" | "aliases">,
 ): Variant =>
@@ -83,9 +105,10 @@ const pendingPodi = (
     mrpPaise: null,
     sellingPricePaise: null,
     tradeRatePaise: null,
-    allergens: [],
-    ingredients: null,
-    storage: null,
+    allergens: PODI_LABELS[input.sku].allergens,
+    ingredients: PODI_LABELS[input.sku].ingredients,
+    storage: PODI_STORAGE,
+    shelfLifeDays: PODI_SHELF_LIFE_DAYS,
     publishState: "draft",
   });
 
@@ -100,9 +123,10 @@ export const catalogue: readonly Variant[] = [
     mrpPaise: PALLI_KARAM_MRP_PAISE,
     sellingPricePaise: null,
     tradeRatePaise: null,
-    allergens: ["peanuts"],
-    ingredients: null,
-    storage: null,
+    allergens: PODI_LABELS["KF-PALLI-100"].allergens,
+    ingredients: PODI_LABELS["KF-PALLI-100"].ingredients,
+    storage: PODI_STORAGE,
+    shelfLifeDays: PODI_SHELF_LIFE_DAYS,
     publishState: "draft",
     plannedPacks: FIRST_BATCH.packsPerFlavour,
   }),
@@ -185,6 +209,7 @@ export const catalogue: readonly Variant[] = [
     allergens: [],
     ingredients: null,
     storage: "Refrigerated trial. Storage instructions are not approved.",
+    shelfLifeDays: null,
     publishState: "draft",
     plannedPacks: null,
   }),
@@ -201,6 +226,7 @@ export const catalogue: readonly Variant[] = [
     allergens: [],
     ingredients: null,
     storage: "Refrigerated trial. Storage instructions are not approved.",
+    shelfLifeDays: null,
     publishState: "draft",
     plannedPacks: null,
   }),

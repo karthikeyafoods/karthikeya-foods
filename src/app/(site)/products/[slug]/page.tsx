@@ -1,3 +1,4 @@
+import { FSSAI_LICENCE_NUMBER, shelfLifeText } from "@/lib/business";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -172,7 +173,8 @@ async function Product({ params, searchParams }: Pick<PageProps<"/products/[slug
               )}
             </Detail>
             <Detail term="Storage">{product.storage}</Detail>
-            {product.shelfLifeDays && <Detail term="Best before">{product.shelfLifeDays} days from packing</Detail>}
+            {product.shelfLifeDays ? <Detail term="Best before">{shelfLifeText(product.shelfLifeDays)} from packing</Detail> : null}
+            <Detail term="FSSAI licence">{FSSAI_LICENCE_NUMBER}</Detail>
             {(product.usage || product.usageTe) && (
               <Detail term="How to use">
                 {product.usage}

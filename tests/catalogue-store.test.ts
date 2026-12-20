@@ -24,6 +24,7 @@ import {
 } from "@/lib/catalogue-store";
 import { seedCatalogue } from "@/lib/catalogue-seed";
 import { auditEvents, lots, stockMovements, variants } from "@/lib/db/schema";
+import { PODI_SHELF_LIFE_DAYS, PODI_STORAGE, shelfLifeText } from "@/lib/business";
 import { freshDb } from "./helpers";
 
 let handle: Awaited<ReturnType<typeof freshDb>>;
@@ -159,7 +160,8 @@ describe("publish, verify on a second read, and roll back", () => {
     expect(early).toMatchObject({ ok: false, code: "not_ready" });
     if (!early.ok) {
       expect(early.details).toEqual({
-        missing: ["Ingredients", "Storage instructions", "Veg or non-veg mark", "KF-PALLI-100: published MRP", "KF-PALLI-100: published selling price"],
+        // Storage and ingredients now come from the seed (owner, Dec 2026); the veg mark and prices do not.
+        missing: ["Veg or non-veg mark", "KF-PALLI-100: published MRP", "KF-PALLI-100: published selling price"],
       });
     }
   });
@@ -266,5 +268,40 @@ describe("publish, verify on a second read, and roll back", () => {
     ]) {
       expect(actions).toContain(action);
     }
+  });
+});
+
+describe("owner label basics (Dec 2026)", () => {
+  it("seeds podis with 6 months shelf life, the storage line and the owner's ingredients", async () => {
+    const { firstBatchRows } = await import("@/lib/catalogue-seed");
+    const rows = firstBatchRows();
+    const podis = rows.filter((row) => row.category === "podi");
+    expect(podis).toHaveLength(12);
+    for (const row of podis) {
+      expect(row).toMatchObject({ shelfLifeDays: PODI_SHELF_LIFE_DAYS, storage: PODI_STORAGE });
+      // Owner: groundnut oil in every podi (so peanuts are declared), no hing, no preservatives.
+      expect(row.ingredients).toContain("groundnut oil");
+      expect(row.ingredients).not.toMatch(/asafoetida|hing|preservative/i);
+      expect(row.allergens).toContain("peanuts");
+    }
+    expect(podis.find((row) => row.sku === "KF-NUVVULA-100")?.allergens).toContain("sesame");
+    for (const row of rows.filter((item) => item.category === "pickle")) expect(row.shelfLifeDays).toBeNull();
+    expect(PODI_SHELF_LIFE_DAYS).toBe(180);
+    expect(shelfLifeText(180)).toBe("6 months");
+    expect(shelfLifeText(30)).toBe("1 month");
+    expect(shelfLifeText(45)).toBe("45 days");
+  });
+
+  it("still refuses to publish a product with no ingredients or storage instructions", async () => {
+    const imported = await importCatalogue(
+      handle.db,
+      owner,
+      [{ sku: "KF-TESTNOSTORE-100", slug: "test-no-storage-podi", name: "TEST No Storage Podi", category: "podi", weightGrams: 100 }],
+      { dryRun: false },
+    );
+    expect(imported).toMatchObject({ ok: true, created: 1 });
+    const result = await publishProduct(handle.db, owner, "test-no-storage-podi", 1);
+    expect(result).toMatchObject({ ok: false, code: "not_ready" });
+    if (!result.ok) expect((result.details as { missing: string[] }).missing).toEqual(expect.arrayContaining(["Ingredients", "Storage instructions"]));
   });
 });
