@@ -79,7 +79,7 @@ export function Today() {
           ) : null}
         </Panel>
       ) : null}
-      {!can("locations.view") && !can("orders.view") && !can("reports.aggregate") ? <Notice>Use the menu above for the screens your role can open.</Notice> : null}
+      {!can("locations.view") && !can("orders.view") && !can("reports.aggregate") ? <Notice>Use the menu to open the screens your role can use.</Notice> : null}
     </div>
   );
 }

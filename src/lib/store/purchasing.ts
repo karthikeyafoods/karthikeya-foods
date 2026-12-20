@@ -28,12 +28,11 @@ import {
   supplierInvoices,
   suppliers,
 } from "../db/schema";
-import { Abort, fail, isUniqueViolation, istDate, normaliseEmail, type Exec, type Failure } from "./common";
+import { Abort, fail, isCalendarDate, isUniqueViolation, istDate, normaliseEmail, type Exec, type Failure } from "./common";
 import { receiveMaterialLot } from "./production";
 
 type Staff = StaffIdentity;
 const CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,29}$/;
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const GSTIN_RE = /^[0-9]{2}[A-Z0-9]{13}$/;
 const clean = (value: unknown, max = 200) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
 const upper = (value: unknown) => (typeof value === "string" ? value.trim().toUpperCase() : "");
@@ -119,7 +118,7 @@ export async function createPurchaseOrder(db: Exec, actor: Staff, input: Record<
   if (raw.some((line) => !whole(line.quantity, 1) || !whole(line.linePaise) || (line.gstBp != null && (!whole(line.gstBp) || (line.gstBp as number) > 2800)))) {
     return fail(400, "invalid_fields", "Each line needs a quantity, a line price in whole paise (before GST), and an optional GST rate in basis points.");
   }
-  if (input.expectedOn != null && (typeof input.expectedOn !== "string" || !DATE_RE.test(input.expectedOn))) return fail(400, "invalid_fields", "Expected date is YYYY-MM-DD.");
+  if (input.expectedOn != null && (typeof input.expectedOn !== "string" || !isCalendarDate(input.expectedOn))) return fail(400, "invalid_fields", "Expected date is YYYY-MM-DD.");
   const codes = raw.map((line) => upper(line.materialCode));
   const found = await db.select().from(materials).where(inArray(materials.code, codes));
   const missing = codes.filter((c) => !found.some((row) => row.code === c));
@@ -191,7 +190,7 @@ export async function receiveGoods(db: Exec, actor: Staff, input: Record<string,
   if (!supplier) return fail(404, "not_found", "Choose a supplier.");
   const raw = Array.isArray(input.lines) ? (input.lines as Array<Record<string, unknown>>) : [];
   if (raw.length === 0 || raw.length > 100) return fail(400, "invalid_fields", "A receipt has 1 to 100 lines.");
-  const receivedOn = typeof input.receivedOn === "string" && DATE_RE.test(input.receivedOn) ? input.receivedOn : istDate();
+  const receivedOn = typeof input.receivedOn === "string" && isCalendarDate(input.receivedOn) ? input.receivedOn : istDate();
   const number = stamp("GRN");
   try {
     return await db.transaction(async (tx) => {
@@ -264,9 +263,9 @@ export async function recordSupplierInvoice(db: Exec, actor: Staff, input: Recor
   if (!supplier) return fail(404, "not_found", "Choose a supplier.");
   const invoiceNumber = clean(input.invoiceNumber, 60);
   if (!invoiceNumber) return fail(400, "invalid_fields", "Enter the supplier's invoice number.");
-  if (typeof input.invoiceDate !== "string" || !DATE_RE.test(input.invoiceDate)) return fail(400, "invalid_fields", "Invoice date is YYYY-MM-DD.");
+  if (typeof input.invoiceDate !== "string" || !isCalendarDate(input.invoiceDate)) return fail(400, "invalid_fields", "Invoice date is YYYY-MM-DD.");
   if (!whole(input.taxablePaise) || !whole(input.taxPaise ?? 0)) return fail(400, "invalid_fields", "Taxable value and GST are whole paise.");
-  let dueDate = typeof input.dueDate === "string" && DATE_RE.test(input.dueDate) ? input.dueDate : null;
+  let dueDate = typeof input.dueDate === "string" && isCalendarDate(input.dueDate) ? input.dueDate : null;
   if (!dueDate && supplier.paymentTermsDays != null) dueDate = istDate(new Date(`${input.invoiceDate}T12:00:00+05:30`).getTime() + supplier.paymentTermsDays * 86_400_000);
   let grnId: string | null = null;
   if (input.goodsReceiptNumber) {
@@ -294,7 +293,7 @@ export async function paySupplier(db: Exec, actor: Staff, input: Record<string, 
   const supplier = await supplierByCode(db, input.supplierCode);
   if (!supplier) return fail(404, "not_found", "Choose a supplier.");
   if (!whole(input.amountPaise, 1)) return fail(400, "invalid_fields", "Amount is whole paise, more than zero.");
-  if (typeof input.paidOn !== "string" || !DATE_RE.test(input.paidOn)) return fail(400, "invalid_fields", "Paid-on is YYYY-MM-DD.");
+  if (typeof input.paidOn !== "string" || !isCalendarDate(input.paidOn)) return fail(400, "invalid_fields", "Paid-on is YYYY-MM-DD.");
   const given = clean(input.reference, 80);
   if (!given || !/^[A-Za-z0-9_./:-]{3,80}$/.test(given)) return fail(400, "invalid_fields", "Enter the UTR, cheque or receipt reference (3 to 80 letters, digits or - _ . / :).");
   const method = clean(input.method, 20) ?? "bank";

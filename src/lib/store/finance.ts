@@ -15,16 +15,15 @@ import { audit } from "../audit";
 import type { Actor } from "../catalogue-store";
 import type { Db } from "../db";
 import { costVersions, financeDiscrepancies, financeEvents, locations, orders, shipments, staffUsers, variants } from "../db/schema";
-import { Abort, fail, isUniqueViolation, type Exec, type Failure } from "./common";
+import { Abort, fail, isCalendarDate, isUniqueViolation, type Exec, type Failure } from "./common";
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const REF_RE = /^[A-Za-z0-9][A-Za-z0-9_./:-]{2,79}$/;
 
 type Event = typeof financeEvents.$inferSelect;
 
 const isPaise = (value: unknown, { allowZero = false } = {}) => Number.isInteger(value) && (value as number) >= (allowZero ? 0 : 1);
 const cleanRef = (value: unknown) => (typeof value === "string" && REF_RE.test(value.trim()) ? value.trim() : null);
-const cleanDate = (value: unknown) => (typeof value === "string" && DATE_RE.test(value) && !Number.isNaN(Date.parse(value)) ? value : null);
+const cleanDate = (value: unknown) => (isCalendarDate(value) ? value : null);
 const cleanText = (value: unknown, max = 300) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
 
 async function eventByReference(db: Exec, reference: string): Promise<Event | null> {

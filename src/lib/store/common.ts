@@ -26,6 +26,24 @@ export class Abort extends Error {
 const IST_OFFSET_MS = 330 * 60 * 1000;
 
 /** The business date in India (YYYY-MM-DD). Best-before and ledger dates use it. */
+/**
+ * A real calendar date written YYYY-MM-DD (e.g. 2027-02-31 is refused).
+ * Checking the shape alone lets impossible dates reach the database, which rejects them with an error.
+ */
+export function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const at = new Date(Date.UTC(year, month - 1, day));
+  return year >= 1900 && at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day;
+}
+
+/** Packed-on cannot be in the future, and best-before must come after it. Null when the dates make sense. */
+export function lotDateProblem(packedOn: string | null, bestBefore: string, today: string): string | null {
+  if (packedOn && packedOn > today) return "The packed-on (manufacturing) date cannot be in the future.";
+  if (packedOn && bestBefore <= packedOn) return "The best-before date must be after the packed-on date.";
+  return null;
+}
+
 export function istDate(at: Date | number = Date.now()): string {
   return new Date(Number(at) + IST_OFFSET_MS).toISOString().slice(0, 10);
 }

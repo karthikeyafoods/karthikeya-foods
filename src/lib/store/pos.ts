@@ -4,7 +4,8 @@
  * - A cashier opens a shift at a counter in a store they are assigned to,
  *   counting the cash float. One open shift per counter.
  * - Prices are the published selling prices. A line discount needs
- *   pos.discount; going below a pack's minimum price needs pos.manage.
+ *   pos.discount; going below a pack's minimum price, or discounting a pack
+ *   that has no minimum price set, needs pos.manage.
  * - Completing a bill, in ONE transaction: takes the packs from this store's
  *   shelf (earliest expiry first), gives the next invoice number for the store
  *   and financial year, records the payments and cash, and writes a paid (or
@@ -229,6 +230,11 @@ export async function priceCart(db: Exec, actor: Staff, rawCart: unknown) {
     if (line.discountPaise > gross) return fail(422, "invalid_fields", `The discount on ${pack.name} is more than the line.`);
     if (line.discountPaise > 0 && !can(actor, "pos.discount")) return fail(403, "forbidden", "Your role cannot give discounts.");
     const net = gross - line.discountPaise;
+    // The minimum price is the cashier's limit. With none set there is no
+    // agreed limit, so only a store manager may discount (fail closed).
+    if (line.discountPaise > 0 && pack.minimumPricePaise == null && !can(actor, "pos.manage")) {
+      return fail(403, "below_minimum_price", `${pack.name} has no minimum price set, so a discount needs a store manager.`);
+    }
     if (pack.minimumPricePaise != null && net < pack.minimumPricePaise * line.quantity && !can(actor, "pos.manage")) {
       return fail(403, "below_minimum_price", `${pack.name} cannot go below its minimum price without a store manager.`);
     }

@@ -4,10 +4,9 @@
  */
 import { and, desc, eq, gte, ilike, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { auditEvents, customers, locations, notifications, orders, staffUsers } from "../db/schema";
-import type { Exec } from "./common";
+import { isCalendarDate, type Exec } from "./common";
 
 const PAGE = 50;
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const like = (text: string) => `%${text.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
 
 /** IST calendar day → the UTC instant it starts. */
@@ -40,8 +39,8 @@ export async function searchAudit(db: Exec, filters: AuditFilters) {
     if (!place) return { page: 1, pages: 0, total: 0, events: [] };
     where.push(eq(auditEvents.locationId, place.id));
   }
-  if (filters.from && DATE_RE.test(filters.from)) where.push(gte(auditEvents.at, istStart(filters.from)));
-  if (filters.to && DATE_RE.test(filters.to)) where.push(lt(auditEvents.at, istStart(nextDay(filters.to))));
+  if (filters.from && isCalendarDate(filters.from)) where.push(gte(auditEvents.at, istStart(filters.from)));
+  if (filters.to && isCalendarDate(filters.to)) where.push(lt(auditEvents.at, istStart(nextDay(filters.to))));
   const condition = where.length ? and(...where) : undefined;
   const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(auditEvents).where(condition);
   const pages = Math.ceil(total / PAGE);

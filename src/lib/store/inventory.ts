@@ -9,7 +9,7 @@ import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { audit } from "../audit";
 import type { Actor } from "../catalogue-store";
 import { lots, orders, reservations, staffUsers, stockMovements, variants } from "../db/schema";
-import { fail, isUniqueViolation, istDate, type Exec, type Failure } from "./common";
+import { fail, isCalendarDate, isUniqueViolation, istDate, lotDateProblem, type Exec, type Failure } from "./common";
 import { lotTotal } from "./stores";
 
 // Main stock only (location null). Store shelves are counted per location in stores.ts.
@@ -103,7 +103,6 @@ export async function extendReservations(tx: Exec, orderId: string, expiresAt: D
 // ---------------------------------------------------------------- staff: lots
 
 const LOT_CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,39}$/;
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Record a packed lot. It starts unreleased; nothing is sold until it is released. */
 export async function receiveLot(
@@ -113,12 +112,14 @@ export async function receiveLot(
 ): Promise<{ ok: true; lotCode: string } | Failure> {
   const lotCode = typeof input.lotCode === "string" ? input.lotCode.trim().toUpperCase() : "";
   const quantity = input.quantity;
-  if (typeof input.sku !== "string" || !LOT_CODE_RE.test(lotCode) || typeof input.bestBefore !== "string" || !DATE_RE.test(input.bestBefore)) {
+  if (typeof input.sku !== "string" || !LOT_CODE_RE.test(lotCode) || typeof input.bestBefore !== "string" || !isCalendarDate(input.bestBefore)) {
     return fail(400, "invalid_fields", "A lot needs a SKU, a lot code (letters, numbers, dashes), and a best-before date (YYYY-MM-DD).");
   }
-  if (input.packedOn != null && (typeof input.packedOn !== "string" || !DATE_RE.test(input.packedOn))) {
+  if (input.packedOn != null && (typeof input.packedOn !== "string" || !isCalendarDate(input.packedOn))) {
     return fail(400, "invalid_fields", "Packed-on must be a date (YYYY-MM-DD).");
   }
+  const dateProblem = lotDateProblem((input.packedOn as string | null | undefined) ?? null, input.bestBefore, istDate());
+  if (dateProblem) return fail(400, "invalid_dates", dateProblem);
   if (!Number.isInteger(quantity) || (quantity as number) < 1) return fail(400, "invalid_fields", "Quantity must be a whole number of packs, 1 or more.");
   const [variant] = await db.select({ id: variants.id }).from(variants).where(eq(variants.sku, input.sku)).limit(1);
   if (!variant) return fail(404, "not_found", "No pack with that SKU.");

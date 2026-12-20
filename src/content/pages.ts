@@ -105,7 +105,7 @@ export const CONTENT_PAGES = {
   delivery: {
     slug: "delivery",
     title: "Delivery",
-    description: "Delivery across India, subject to PIN code and pack availability.",
+    description: "Delivery across India is planned. Availability and the fee depend on your PIN code.",
     approved: false,
     sections: [
       {

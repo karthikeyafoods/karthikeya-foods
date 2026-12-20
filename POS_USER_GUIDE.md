@@ -20,7 +20,7 @@ Before the first day, the owner or admin sets up:
 
 1. **Scan** a barcode, or type the SKU and press Enter. Each scan adds one pack. You can also tap a product tile. Tiles show how many packs the store has.
 2. Change quantities with − and +. Remove a line by taking it to 0.
-3. **Discount** (if your role allows): enter it on the line. A price below the pack's minimum price needs a Store Manager.
+3. **Discount** (if your role allows): enter it on the line. A price below the pack's minimum price needs a Store Manager. If a pack has no minimum price set, any discount on it needs a Store Manager.
 4. Add the **customer's name and mobile** if they want them on the bill (required for credit).
 5. **Take payment:**
    - **Cash**: enter the amount given; the change is shown.

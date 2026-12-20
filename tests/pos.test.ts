@@ -16,6 +16,7 @@ import { createLocation, saveCounter, listLocations } from "@/lib/store/location
 import { closeShift, completeBill, counterCatalogue, daySettlement, financialYear, holdBill, heldBills, moveCash, myCounters, openShift, receipt, returnGoods, voidHeldBill } from "@/lib/store/pos";
 import { buildReport } from "@/lib/store/reports";
 import { decideTransfer, dispatchTransfer, listTransfers, receiveTransfer, requestTransfer, shelf, stockOverview } from "@/lib/store/stores";
+import { draftPrice, publishPrice, staffCatalogue } from "@/lib/catalogue-store";
 import { freshDb } from "./helpers";
 import { readyStore } from "./store-fixture";
 
@@ -183,6 +184,15 @@ describe("store counter billing", () => {
   it("limits discounts by role", async () => {
     const cart = [{ sku: "KF-PALLI-100", quantity: 1, discountPaise: 1_000 }];
     expect(await completeBill(handle.db, otherCashier, { clientKey: key(4), cart, payments: [{ method: "cash", amountPaise: 11_900 }] }, now)).toMatchObject({ ok: false, code: "no_shift" });
+    // No minimum price set: there is no agreed limit, so a cashier cannot discount.
+    expect(await completeBill(handle.db, cashier, { clientKey: key(4), cart, payments: [{ method: "cash", amountPaise: 11_900 }] }, now)).toMatchObject({ ok: false, code: "below_minimum_price" });
+    // With a TEST minimum price of ₹119, a ₹10 discount is within the limit and ₹20 is not.
+    const row = (await staffCatalogue(handle.db, true)).find((item) => item.slug === "palli-karam-podi")!;
+    const price = await draftPrice(handle.db, owner, "KF-PALLI-100", { baseRevision: row.packs[0].latestPrice!.revision, minimumPricePaise: 11_900, note: "TEST minimum" });
+    if (!price.ok) throw new Error(price.message);
+    expect(await publishPrice(handle.db, owner, "KF-PALLI-100", price.revision)).toMatchObject({ ok: true });
+    const tooMuch = [{ sku: "KF-PALLI-100", quantity: 1, discountPaise: 2_000 }];
+    expect(await completeBill(handle.db, cashier, { clientKey: key(4), cart: tooMuch, payments: [{ method: "cash", amountPaise: 10_900 }] }, now)).toMatchObject({ ok: false, code: "below_minimum_price" });
     expect((await completeBill(handle.db, cashier, { clientKey: key(4), cart, payments: [{ method: "cash", amountPaise: 11_900 }] }, now)).ok).toBe(true);
   });
 

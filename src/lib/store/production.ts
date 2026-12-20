@@ -38,11 +38,10 @@ import {
   variants,
 } from "../db/schema";
 import { can, isSuperAdmin } from "../roles";
-import { Abort, fail, isUniqueViolation, istDate, type Exec, type Failure } from "./common";
+import { Abort, fail, isCalendarDate, isUniqueViolation, istDate, lotDateProblem, type Exec, type Failure } from "./common";
 
 type Staff = StaffIdentity;
 const CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,29}$/;
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const UNITS = ["g", "ml", "pcs"] as const;
 const clean = (value: unknown, max = 200) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
 const code = (value: unknown) => (typeof value === "string" ? value.trim().toUpperCase() : "");
@@ -127,8 +126,8 @@ export async function receiveMaterialLot(db: Exec, actor: Staff, input: Record<s
   if (!/^[A-Z0-9][A-Z0-9-]{1,39}$/.test(lotCode)) return fail(400, "invalid_fields", "A lot code is letters, digits or hyphens.");
   if (!whole(input.quantity, 1)) return fail(400, "invalid_fields", "Quantity is a whole number of base units (g, ml or pieces), 1 or more.");
   if (input.costPaise !== undefined && input.costPaise !== null && !whole(input.costPaise)) return fail(400, "invalid_fields", "Cost is whole paise, or leave it empty if not known yet.");
-  const receivedOn = typeof input.receivedOn === "string" && DATE_RE.test(input.receivedOn) ? input.receivedOn : istDate();
-  if (input.bestBefore != null && (typeof input.bestBefore !== "string" || !DATE_RE.test(input.bestBefore))) return fail(400, "invalid_fields", "Best-before is a date (YYYY-MM-DD).");
+  const receivedOn = typeof input.receivedOn === "string" && isCalendarDate(input.receivedOn) ? input.receivedOn : istDate();
+  if (input.bestBefore != null && (typeof input.bestBefore !== "string" || !isCalendarDate(input.bestBefore))) return fail(400, "invalid_fields", "Best-before is a date (YYYY-MM-DD).");
   const reason = clean(input.reason, 300);
   if (!extra.goodsReceiptId && !reason) return fail(400, "reason_required", "Say where this stock came from (for example, opening count).");
   const [material] = await db.select().from(materials).where(eq(materials.code, code(input.materialCode))).limit(1);
@@ -356,7 +355,10 @@ export async function completeBatch(db: Exec, actor: Staff, number: string, inpu
   if (!whole(input.packsMade)) return fail(400, "invalid_fields", "Enter the number of good packs made (0 or more).");
   const lotCode = code(input.lotCode);
   if (!/^[A-Z0-9][A-Z0-9-]{1,39}$/.test(lotCode)) return fail(400, "invalid_fields", "Give the finished lot a code (letters, digits, hyphens).");
-  if (typeof input.bestBefore !== "string" || !DATE_RE.test(input.bestBefore)) return fail(400, "invalid_fields", "Enter the best-before date printed on the packs.");
+  if (typeof input.bestBefore !== "string" || !isCalendarDate(input.bestBefore)) return fail(400, "invalid_fields", "Enter the best-before date printed on the packs.");
+  if (input.packedOn != null && !isCalendarDate(input.packedOn)) return fail(400, "invalid_fields", "Packed-on must be a date (YYYY-MM-DD).");
+  const dateProblem = lotDateProblem((input.packedOn as string | null | undefined) ?? istDate(now), input.bestBefore, istDate(now));
+  if (dateProblem) return fail(400, "invalid_dates", dateProblem);
   for (const key of ["labourPaise", "overheadPaise"] as const) {
     if (input[key] !== undefined && input[key] !== null && !whole(input[key])) return fail(400, "invalid_fields", "Labour and overhead are whole paise, or leave them empty if not known.");
   }
@@ -382,7 +384,7 @@ export async function completeBatch(db: Exec, actor: Staff, number: string, inpu
       if (packsMade > 0) {
         const [lot] = await tx
           .insert(lots)
-          .values({ lotCode, variantId: pack.id, packedOn: typeof input.packedOn === "string" && DATE_RE.test(input.packedOn) ? input.packedOn : istDate(now), bestBefore: input.bestBefore as string })
+          .values({ lotCode, variantId: pack.id, packedOn: typeof input.packedOn === "string" && isCalendarDate(input.packedOn) ? input.packedOn : istDate(now), bestBefore: input.bestBefore as string })
           .returning({ id: lots.id });
         lotId = lot.id;
         await tx.insert(stockMovements).values({ lotId: lot.id, kind: "receive", quantity: packsMade, batchId: batch.id, reason: `Batch ${batch.number}`, actorStaffId: actor.id, at: now });

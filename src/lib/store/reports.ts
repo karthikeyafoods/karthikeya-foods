@@ -21,7 +21,7 @@
 import { eq, ne } from "drizzle-orm";
 import { costVersions, financeEvents, lots, orderLines, orderReturns, orders, refunds, shipments } from "../db/schema";
 import { allocate } from "./pricing";
-import { istDate, type Exec } from "./common";
+import { isCalendarDate, istDate, type Exec } from "./common";
 
 export const REPORTS = {
   sales: "Sales, margin and contribution",
@@ -34,14 +34,13 @@ export type ReportName = keyof typeof REPORTS;
 
 export type ReportFilters = { from: string; to: string; channel: string | null; sku: string | null; campaign: string | null };
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Read ?from=&to=&channel=&sku=&campaign=; the default period is this month to date. */
 export function readFilters(params: URLSearchParams, now = new Date()): ReportFilters | string {
   const today = istDate(now);
   const from = params.get("from") || `${today.slice(0, 8)}01`;
   const to = params.get("to") || today;
-  if (!DATE_RE.test(from) || !DATE_RE.test(to)) return "Dates must be YYYY-MM-DD.";
+  if (!isCalendarDate(from) || !isCalendarDate(to)) return "Dates must be YYYY-MM-DD.";
   if (from > to) return "The start date is after the end date.";
   const pick = (key: string) => params.get(key)?.trim() || null;
   return { from, to, channel: pick("channel"), sku: pick("sku")?.toUpperCase() ?? null, campaign: pick("campaign") };

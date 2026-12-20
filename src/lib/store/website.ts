@@ -10,11 +10,10 @@ import { audit } from "../audit";
 import type { Actor } from "../catalogue-store";
 import type { Db } from "../db";
 import { appSettings } from "../db/schema";
-import { fail, type Exec, type Failure } from "./common";
+import { fail, isCalendarDate, type Exec, type Failure } from "./common";
 
 const KEY = "website.content";
 const MAX_BANNERS = 6;
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type Banner = {
   id: string;
@@ -95,8 +94,8 @@ export async function saveContent(db: Db, actor: Actor, input: unknown): Promise
     if (imageUrl === false) return fail(400, "invalid_fields", `${where}: the picture must be a file on this site (starting with /) or an https:// address.`);
     const imageAlt = clean(raw.imageAlt, 160);
     if (imageUrl && !imageAlt) return fail(400, "invalid_fields", `${where}: describe the picture for people who cannot see it.`);
-    const startsOn = typeof raw.startsOn === "string" && DATE_RE.test(raw.startsOn) ? raw.startsOn : null;
-    const endsOn = typeof raw.endsOn === "string" && DATE_RE.test(raw.endsOn) ? raw.endsOn : null;
+    const startsOn = typeof raw.startsOn === "string" && isCalendarDate(raw.startsOn) ? raw.startsOn : null;
+    const endsOn = typeof raw.endsOn === "string" && isCalendarDate(raw.endsOn) ? raw.endsOn : null;
     if (startsOn && endsOn && endsOn < startsOn) return fail(400, "invalid_fields", `${where}: the end date is before the start date.`);
     next.banners.push({
       id: typeof raw.id === "string" && /^[a-f0-9-]{36}$/.test(raw.id) ? raw.id : randomUUID(),

@@ -8,7 +8,8 @@ type Step = "password" | "enrol_mfa" | "verify_mfa";
 
 function nextPath(): string {
   const next = new URLSearchParams(window.location.search).get("next");
-  return next && next.startsWith("/staff") && !next.startsWith("//") ? next : "/staff";
+  // Only this site's staff screens and till: never another site.
+  return next && /^\/(staff|pos)(\/|\?|$)/.test(next) ? next : "/staff";
 }
 
 async function destination(): Promise<string> {
